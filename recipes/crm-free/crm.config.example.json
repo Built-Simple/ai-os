@@ -1,0 +1,11 @@
+{
+  "storage": "sqlite",
+  "pipeline_stages": ["lead", "contacted", "qualified", "proposal", "negotiation", "won", "lost"],
+  "activity_kinds": ["call", "email", "meeting", "note"],
+  "outcomes": ["sent", "opened", "replied", "bounced", "spam", "unsubscribed", "won", "lost"],
+  "custom_fields": {
+    "contacts": {"lead_score": "integer", "region": "text"},
+    "companies": ["employee_count_note"],
+    "deals": {"expected_margin": "real"}
+  }
+}

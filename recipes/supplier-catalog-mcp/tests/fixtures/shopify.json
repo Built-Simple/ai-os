@@ -1,0 +1,2 @@
+{"products":[{"id":111,"title":"Oak shelf","product_type":"Furniture","body_html":"<p>Solid <b>oak</b> shelf</p>","variants":[{"price":"45.00","available":true},{"price":"60.00","available":false}]},
+{"id":112,"title":"Pine crate","product_type":"Storage","body_html":"","variants":[{"price":"12.00","available":false}]}]}

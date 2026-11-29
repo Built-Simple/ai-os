@@ -1,0 +1,10 @@
+{
+  "free":     {"home": null},
+  "hubspot":  {"token_env": "HUBSPOT_TOKEN",
+               "stage_map": {"lead": "appointmentscheduled", "qualified": "qualifiedtobuy",
+                             "proposal": "presentationscheduled", "negotiation": "contractsent",
+                             "won": "closedwon", "lost": "closedlost"}},
+  "airtable": {"token_env": "AIRTABLE_TOKEN", "base_id": "appXXXXXXXXXXXXXX",
+               "tables": {"contacts": "contacts", "companies": "companies",
+                          "deals": "deals", "activities": "activities"}}
+}

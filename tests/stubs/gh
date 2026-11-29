@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# stub gh: logs every call, never touches the network
+echo "gh $*" >> "$STUB_LOG"
+case "$1 $2" in
+  "auth status") [ "${STUB_GH_AUTH:-1}" = 1 ]; exit $? ;;
+  "repo create")
+    name="$3"
+    mkdir -p "$name" && cp -R "$STUB_TEMPLATE/." "$name/" && rm -rf "$name/.git"
+    (cd "$name" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A \
+      && git -c user.name=t -c user.email=t@example.test commit -q -m init \
+      && git remote add origin "$STUB_REMOTE" && git push -q -u origin main) >/dev/null 2>&1
+    exit 0 ;;
+  "repo view") echo "${STUB_GH_PRIVATE:-true}"; exit 0 ;;
+esac
+exit 0

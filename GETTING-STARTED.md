@@ -1,0 +1,75 @@
+# Getting started
+
+## What this is
+
+AI OS is a document package and some tools. It is a list of tools and workflows we have built and use, put in a repo
+instead of being left inside a chat app. Each workflow's README has a Proof section; where we don't yet have a clean,
+dated run to show, it says so.
+
+The point: get your chats and your work off the vendor's chat app, and off the empty cloud computer that resets every
+time, and onto **your own computer, in a repo you own**. Your rules, your memory and your to-dos are plain Markdown files.
+Any agent you point at the folder starts the day knowing who it works for and what is next.
+
+It is free. Nobody wires the workflows up for you ahead of time, because the only wiring there is: signing in to your own
+accounts. You pay us only if you want help setting it up.
+
+## What you need: the base
+
+The base is three things on **a computer you own** (Linux is tested with stand-ins; macOS has **not been tested on a real Mac**, see `docs/macos-notes.md`; Windows through WSL, untested):
+
+1. **Bitwarden**, your password manager. Your agent can use a key from it without ever seeing the key, so nothing
+   secret goes into a chat. It's free, and you can host it yourself later if you want.
+2. **Claude Code**, the agent. It's our current pick; any CLI agent from the list in `profiles/README.md` works. **Claude Code needs a paid Claude plan or a
+   pay-as-you-go account: the free claude.ai plan does not include it.** You sign
+   in to your own AI plan yourself (for example Claude Pro); we never see it. To have it come back by itself after a
+   crash or a restart, see `recipes/remote-control/` (tested with stand-ins on Linux; macOS untested).
+3. **GitHub**, with two repos: **this one**, our public docs and workflows that you read from, and **your own private
+   starter repo**, made from it, that you build in.
+
+Your sign-ins stay connected on your computer. (GitHub hosts your repo, the agent sends your prompts to its AI
+provider, and a hosted Bitwarden vault holds your encrypted passwords.) If you switch to another AI company's model, or to a local
+model, your rules, memory, workflows and connections stay where they are.
+
+## The one command
+
+Download the installer, read it if you like, then run it:
+
+```
+curl -fsSL https://raw.githubusercontent.com/Built-Simple/ai-os/main/install.sh -o install.sh
+bash install.sh
+```
+
+(Add `--dry-run` to see what it would do without changing anything. You can run it as many times as you like.)
+
+It checks for `git` and the GitHub CLI and tells you exactly how to install them if they are missing. It makes your
+private repo from the template, copies the rules templates into place, prints your AI harness's own install command for
+you to run, and finishes by running `aios-doctor`. It never asks for a password or token. When it needs you to sign in
+(`gh auth login`, your harness), it stops and tells you the command; you run it and run the installer again.
+
+## What "done" looks like
+
+- `tools/aios-doctor` prints **All required checks passed**.
+- Your repo is private on GitHub and has nothing unpushed. That push is your backup.
+- `CLAUDE.md` and `AGENTS.md` have no blanks left. To fill them: open your agent in the folder and say *"read
+  setup/intake.md, interview me, then fill in my rules files."*
+
+That is the base, and it stands on its own. No starter workflow is ready yet: we tested five, and `workflows/README.md`
+says what went wrong with each.
+
+## If the doctor says something is wrong
+
+Each problem has one fix line under it. Do them top to bottom and run `tools/aios-doctor` again. It prints names and
+versions only, never a token or the contents of your files. Still stuck? Open an issue on the repo, or see the next
+section.
+
+## Paid help
+
+Setup help, in person in Las Vegas or remote. Text only here: ask when you open an issue and we will reply. Some
+workflows are **set-and-forget** (one right result that code checks, like a spreadsheet going into a database, with every
+row counted): we set them up and they work. Others are **made with you** (the result depends on your taste, like video or posts): we set them up
+and tune them with you, because only you know what good looks like.
+
+## What to read next
+
+`workflows/README.md` (the starter workflows: none ready yet, and why), `lessons/README.md` (twenty short lessons on running agents safely),
+`recipes/` (a mailbox for your agents, a free CRM, Drive for big files, a weekly reorder check), `tool-library/` (every tool we tried, with verdicts and lessons).

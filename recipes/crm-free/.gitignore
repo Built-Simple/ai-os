@@ -1,0 +1,10 @@
+# The CRM's data is private. By default it lives OUTSIDE the repo (~/.local/share/crm-free).
+# If you point CRM_HOME inside a repo, these keep it out of git.
+crm-data/
+*.sqlite
+*.sqlite-journal
+sheets/
+sync-state-*.json
+connectors.json
+crm-backup-*/
+__pycache__/

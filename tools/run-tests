@@ -1,0 +1,328 @@
+#!/usr/bin/env python3
+"""run-tests: run every test suite in this repo and never let an empty run read as a pass.
+
+Suites: the root tests/ folder, and every recipes/<name>/ folder that holds test files
+(test_*.py or *_test.py, searched recursively). Each suite runs in its own process, with
+unittest or pytest chosen by how its tests are written (pytest if any file uses pytest
+style, else unittest). One line per suite:
+
+    name  runner  collected  passed  failed  skipped  STATUS
+
+Exit code is non-zero if any suite fails, collects 0 tests, skips every test, cannot be
+imported, or needs a runner or package that is not installed (the line says which). The same
+holds for each test FILE: one that runs no real test (empty, all skipped, or only expected
+failures) fails its suite, so an empty file can't hide behind a full one.
+A recipe with no test files prints NO TESTS; only names in NO_TESTS_ALLOWED may have none.
+
+Usage: tools/run-tests [--root DIR] [--allow-no-tests NAME ...] [--timeout SECONDS]
+"""
+import argparse
+import ast
+import importlib.metadata
+import importlib.util
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import xml.etree.ElementTree as ET
+
+# Recipes allowed to have no tests today. A new recipe without tests fails.
+NO_TESTS_ALLOWED = ()
+
+SKIP_DIRS = {"__pycache__", ".git", ".venv", "venv", "node_modules", ".tox", "site-packages"}
+TAIL_LINES = 40
+
+
+# ---------------------------------------------------------------- discovery
+
+def find_test_files(folder):
+    found = []
+    for dirpath, dirnames, filenames in os.walk(folder):
+        dirnames[:] = sorted(d for d in dirnames if d not in SKIP_DIRS and not d.startswith("."))
+        for fn in sorted(filenames):
+            if fn.endswith(".py") and (fn.startswith("test_") or fn.endswith("_test.py")):
+                found.append(os.path.join(dirpath, fn))
+    return found
+
+
+def _base_name(node):
+    if isinstance(node, ast.Name):
+        return node.id
+    if isinstance(node, ast.Attribute):
+        return node.attr
+    return ""
+
+
+def file_style(path):
+    """Return 'pytest', 'unittest' or 'unknown' for one test file."""
+    try:
+        with open(path, encoding="utf-8") as fh:
+            tree = ast.parse(fh.read(), path)
+    except (OSError, SyntaxError, ValueError):
+        return "unknown"  # the runner will report the real import/syntax error
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Import) and any(a.name.split(".")[0] == "pytest" for a in node.names):
+            return "pytest"
+        if isinstance(node, ast.ImportFrom) and (node.module or "").split(".")[0] == "pytest":
+            return "pytest"
+    classes = {n.name: n for n in tree.body if isinstance(n, ast.ClassDef)}
+
+    def is_testcase(cls, seen=()):
+        for b in cls.bases:
+            name = _base_name(b)
+            if name.endswith("TestCase"):
+                return True
+            if name in classes and name not in seen and is_testcase(classes[name], seen + (name,)):
+                return True
+        return False
+
+    style = "unknown"
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)) and node.name.startswith("test"):
+            return "pytest"  # unittest would silently ignore these
+        if isinstance(node, ast.ClassDef):
+            if is_testcase(node):
+                style = "unittest"
+            elif node.name.startswith("Test"):
+                return "pytest"
+    return style
+
+
+def pick_runner(files):
+    styles = {file_style(f) for f in files}
+    if "pytest" in styles:
+        return "pytest"
+    return "unittest"
+
+
+def discover(root):
+    """Return a list of (name, cwd, files)."""
+    suites = []
+    root_tests = os.path.join(root, "tests")
+    files = find_test_files(root_tests) if os.path.isdir(root_tests) else []
+    suites.append(("tests", root, files))
+    rdir = os.path.join(root, "recipes")
+    if os.path.isdir(rdir):
+        for name in sorted(os.listdir(rdir)):
+            d = os.path.join(rdir, name)
+            if os.path.isdir(d):
+                suites.append((name, d, find_test_files(d)))
+    return suites
+
+
+# ---------------------------------------------------------------- running
+
+def missing_requirements(cwd):
+    """Names in the suite's requirements.txt that are not installed."""
+    req = os.path.join(cwd, "requirements.txt")
+    missing = []
+    if not os.path.isfile(req):
+        return missing
+    with open(req, encoding="utf-8") as fh:
+        for line in fh:
+            line = line.split("#")[0].strip()
+            if not line or line.startswith("-"):
+                continue
+            name = re.split(r"[<>=!~;\[ ]", line, 1)[0]
+            if not name:
+                continue
+            try:
+                importlib.metadata.distribution(name)
+            except importlib.metadata.PackageNotFoundError:
+                missing.append(name)
+    return missing
+
+
+def child_unittest(out_path, files):
+    """Runs inside the per-suite process: load each file, run, write counts as JSON."""
+    import unittest
+    result = {"collected": 0, "passed": 0, "failed": 0, "skipped": 0, "import_errors": [], "empty": []}
+
+    class Counting(unittest.TextTestResult):
+        real_passes = 0
+
+        def addSuccess(self, test):
+            super().addSuccess(test)
+            self.real_passes += 1
+
+    for i, path in enumerate(files):
+        sys.path.insert(0, os.path.dirname(path))
+        name = "_rt_%d_%s" % (i, os.path.basename(path)[:-3])
+        try:
+            spec = importlib.util.spec_from_file_location(name, path)
+            mod = importlib.util.module_from_spec(spec)
+            sys.modules[name] = mod
+            spec.loader.exec_module(mod)
+            suite = unittest.TestLoader().loadTestsFromModule(mod)
+        except BaseException as exc:  # includes SystemExit from a bad module
+            err = {"file": path, "error": "%s: %s" % (type(exc).__name__, exc)}
+            if isinstance(exc, ModuleNotFoundError) and exc.name:
+                err["missing"] = exc.name.split(".")[0]
+            result["import_errors"].append(err)
+            continue
+        collected = suite.countTestCases()
+        res = unittest.TextTestRunner(stream=sys.stderr, verbosity=1, resultclass=Counting).run(suite)
+        failed = len(res.failures) + len(res.errors) + len(res.unexpectedSuccesses)
+        result["collected"] += collected
+        result["passed"] += res.real_passes
+        result["failed"] += failed
+        result["skipped"] += max(collected - res.real_passes - failed, 0)
+        if not res.real_passes and not failed:
+            result["empty"].append(path)
+    with open(out_path, "w", encoding="utf-8") as fh:
+        json.dump(result, fh)
+    return 0
+
+
+def run_suite(name, cwd, files, timeout):
+    """Return a dict: runner, collected, passed, failed, skipped, ok, status, tail."""
+    r = {"name": name, "runner": "-", "collected": 0, "passed": 0, "failed": 0,
+         "skipped": 0, "ok": False, "status": "", "tail": ""}
+    runner = pick_runner(files)
+    r["runner"] = runner
+    if runner == "pytest" and importlib.util.find_spec("pytest") is None:
+        r["status"] = "FAIL: needs runner pytest, which is not installed (pip install pytest)"
+        return r
+    missing = missing_requirements(cwd)
+    if missing:
+        r["status"] = "FAIL: needs package %s (requirements.txt), not installed" % ", ".join(missing)
+        return r
+
+    env = dict(os.environ, PYTHONDONTWRITEBYTECODE="1")
+    env.pop("PYTEST_ADDOPTS", None)  # an outside option could deselect a test
+    with tempfile.TemporaryDirectory(prefix="run-tests-") as tmp:
+        out = os.path.join(tmp, "result")
+        import_errors, empty, code, outputs = [], [], 0, []
+        jobs = [files] if runner == "unittest" else [[f] for f in files]
+        for job in jobs:
+            if runner == "unittest":
+                cmd = [sys.executable, os.path.abspath(__file__), "--child-unittest", out] + job
+            else:
+                cmd = [sys.executable, "-m", "pytest", "-q", "-p", "no:cacheprovider",
+                       "--junitxml=" + out, os.path.relpath(job[0], cwd)]
+            if os.path.exists(out):
+                os.unlink(out)  # never read the previous file's report
+            try:
+                p = subprocess.run(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+                                   stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                   text=True, errors="replace", timeout=timeout)
+            except subprocess.TimeoutExpired:
+                r["status"] = "FAIL: timed out after %ss" % timeout
+                return r
+            outputs.append(p.stdout)
+            r["tail"] = _tail("\n".join(outputs))
+            # 5 is pytest's "no tests collected": reported below as an empty file
+            if p.returncode not in ((0,) if runner == "unittest" else (0, 5)):
+                code = p.returncode
+            try:
+                if runner == "unittest":
+                    with open(out, encoding="utf-8") as fh:
+                        data = json.load(fh)
+                    for k in ("collected", "passed", "failed", "skipped"):
+                        r[k] = data[k]
+                    import_errors, empty = data["import_errors"], data["empty"]
+                else:
+                    root_el = ET.parse(out).getroot()
+                    a = (root_el if root_el.tag == "testsuite" else root_el.find("testsuite")).attrib
+                    got = int(a.get("tests", 0))
+                    bad = int(a.get("failures", 0)) + int(a.get("errors", 0))
+                    skip = int(a.get("skipped", 0))
+                    r["collected"] += got
+                    r["failed"] += bad
+                    r["skipped"] += skip
+                    r["passed"] += max(got - bad - skip, 0)
+                    if p.returncode == 2 or "error collecting" in p.stdout.lower():
+                        miss = re.findall(r"No module named '([^'.]+)", p.stdout)
+                        import_errors += [{"missing": m} for m in miss] or [
+                            {"file": job[0], "error": "pytest could not collect (exit code %d)" % p.returncode}]
+                    elif got - skip <= 0:
+                        empty.append(job[0])
+            except (OSError, ValueError, KeyError, AttributeError, ET.ParseError):
+                r["status"] = "FAIL: runner crashed before reporting (exit code %d)" % p.returncode
+                return r
+
+    if import_errors:
+        miss = sorted({e["missing"] for e in import_errors if e.get("missing")})
+        if miss:
+            r["status"] = "FAIL: needs package %s, not installed (import failed)" % ", ".join(miss)
+        else:
+            r["status"] = "FAIL: cannot import: " + "; ".join(
+                "%s %s" % (os.path.relpath(e["file"], cwd) if e.get("file") else "", e["error"]) for e in import_errors)[:300]
+    elif r["collected"] == 0:
+        r["status"] = "FAIL: collected 0 tests"
+    elif r["failed"]:
+        r["status"] = "FAIL: %d failed" % r["failed"]
+    elif code != 0:
+        r["status"] = "FAIL: runner exit code %d" % code
+    elif r["skipped"] == r["collected"]:
+        r["status"] = "FAIL: every test skipped"
+    elif empty:
+        r["status"] = "FAIL: no real test ran in " + ", ".join(os.path.relpath(f, cwd) for f in empty)
+    else:
+        r["ok"] = True
+        r["status"] = "ok"
+    return r
+
+
+def _tail(text):
+    return "\n".join((text or "").splitlines()[-TAIL_LINES:])
+
+
+# ---------------------------------------------------------------- main
+
+def main(argv=None):
+    argv = list(sys.argv[1:] if argv is None else argv)
+    if argv and argv[0] == "--child-unittest":
+        return child_unittest(argv[1], argv[2:])
+    ap = argparse.ArgumentParser(description="Run every test suite; an empty run is never a pass.")
+    ap.add_argument("--root", default=os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+    ap.add_argument("--allow-no-tests", action="append", default=None, metavar="NAME",
+                    help="recipe allowed to have no tests (default: %s)" % ", ".join(NO_TESTS_ALLOWED))
+    ap.add_argument("--timeout", type=int, default=900, help="seconds per suite")
+    args = ap.parse_args(argv)
+    allowed = set(NO_TESTS_ALLOWED if args.allow_no_tests is None else args.allow_no_tests)
+    root = os.path.abspath(args.root)
+
+    rows, no_tests, failures, failures_ran = [], [], [], []
+    totals = {"suites": 0, "tests": 0, "passed": 0, "failed": 0, "skipped": 0}
+    for name, cwd, files in discover(root):
+        if not files:
+            if name in allowed:
+                no_tests.append(name)
+                rows.append("%-26s NO TESTS (allowed: on the no-tests list)" % name)
+            else:
+                failures.append(name)
+                rows.append("%-26s NO TESTS  FAIL: not on the no-tests list; add tests" % name)
+            continue
+        r = run_suite(name, cwd, files, args.timeout)
+        rows.append("%-26s %-9s collected=%-4d passed=%-4d failed=%-4d skipped=%-4d %s" % (
+            name, r["runner"], r["collected"], r["passed"], r["failed"], r["skipped"],
+            "ok" if r["ok"] else r["status"]))
+        if not r["ok"]:
+            failures.append(name)
+            failures_ran.append(name)
+            if r["tail"]:
+                rows.extend("    | " + ln for ln in r["tail"].splitlines())
+        totals["suites"] += 1
+        totals["tests"] += r["collected"]
+        totals["passed"] += r["passed"]
+        totals["failed"] += r["failed"]
+        totals["skipped"] += r["skipped"]
+    print("\n".join(rows))
+    n_suites = totals["suites"]
+    ran_failed = set(failures_ran)
+    print("SUMMARY: %d suites found: %d run, %d NO TESTS (allowed), %d failing | %d tests collected, "
+          "%d passed, %d failed, %d skipped" % (n_suites + len(no_tests) + len(failures) - len(ran_failed),
+                                                n_suites, len(no_tests), len(failures),
+                                                totals["tests"], totals["passed"], totals["failed"], totals["skipped"]))
+    if failures:
+        print("FAILED: " + ", ".join(failures))
+        return 1
+    print("OK: every suite that has tests passed" + ("; NO TESTS is not a pass: %s" % ", ".join(no_tests) if no_tests else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

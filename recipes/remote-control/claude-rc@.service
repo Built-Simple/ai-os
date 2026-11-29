@@ -1,0 +1,29 @@
+# One Claude Code remote-control instance per env file: ~/.config/aios-rc/<instance>.env
+#   systemctl --user enable --now claude-rc@work      (reads ~/.config/aios-rc/work.env)
+# A USER-level unit: it runs as you, with your Claude sign-in, no root needed.
+# Restart=always brings it back after a crash; rc-run.sh adds the backoff (10 s doubling to 300 s after very short runs),
+# so a crash loop slows down instead of hammering the sign-in service. Output goes to the journal:
+#   journalctl --user -u claude-rc@work
+# To also start at BOOT (before you log in), run once:  loginctl enable-linger "$USER"
+[Unit]
+Description=Claude Code remote-control (%i)
+After=network-online.target
+Wants=network-online.target
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+EnvironmentFile=%h/.config/aios-rc/%i.env
+Environment=RC_STATE_DIR=%S/aios-rc
+Environment=PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=%h/.local/share/aios-rc/rc-run.sh %i
+Restart=always
+RestartSec=10
+# a stop must not wait long on a hung client
+TimeoutStopSec=20
+KillMode=control-group
+SyslogIdentifier=claude-rc-%i
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target

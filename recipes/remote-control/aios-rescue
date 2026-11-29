@@ -1,0 +1,112 @@
+#!/usr/bin/env python3
+"""aios-rescue: a SECOND remote-control session, in its own folder, so that when your main session is broken you can
+still open a chat from your phone (claude.ai/code or the Claude app) that can look at it and help fix it.
+
+  aios-rescue setup  [--dir PATH] [--repo PATH] [--apply]   write the rescue instance's env file and folder
+  aios-rescue start  [--apply]                              enable and start claude-rc@rescue (always on after that)
+  aios-rescue status                                        is the rescue session running
+  aios-rescue stop   [--apply]                              disable and stop it
+
+DRY RUN BY DEFAULT: without --apply every command is printed and nothing runs.
+
+Two ways to use it:
+  * Always on (recommended): run setup + start once. The session is named "rescue" in the app and restarts itself like
+    any other instance. When the main one breaks there is nothing to run: open "rescue" on your phone.
+  * On demand: from a shell on the machine (an SSH app on your phone works), `aios-rescue start --apply`. This only helps
+    while the machine itself is up and you can reach a shell.
+
+What it gets (least privilege): its own folder; an optional repo path that you pass is only written into a note for the
+session, and it is NOT mounted or copied (make a read-only copy yourself if you want one). No keys and no SSH are set up.
+Its sign-in is your own Claude sign-in on this machine: if that expires, the main session and the rescue stop together,
+so test the rescue monthly, and keep a second machine in mind (see README).
+"""
+import argparse
+import os
+import re
+import shlex
+import subprocess
+import sys
+
+UNIT = "claude-rc@rescue"
+NAME_RE = re.compile(r"^[A-Za-z0-9_./-]+$")
+
+
+class Runner:
+    """Prints in dry-run, runs with --apply. `calls` records every argv for tests."""
+
+    def __init__(self, apply):
+        self.apply = apply
+        self.calls = []
+
+    def run(self, argv, read=False):
+        self.calls.append(list(argv))
+        if not self.apply and not read:
+            print("DRY-RUN  " + shlex.join(argv))
+            return subprocess.CompletedProcess(argv, 0, "", "")
+        return subprocess.run(argv, capture_output=True, text=True)
+
+
+def conf_dir():
+    return os.environ.get("AIOS_RC_CONF") or os.path.expanduser("~/.config/aios-rc")
+
+
+def rescue_env(rdir):
+    # values are validated, so nothing here can carry an env-file injection
+    return f"RC_NAME=rescue\nRC_DIR={rdir}\nRC_CONTINUE=0\nRC_PERMISSION_MODE=default\n"
+
+
+def setup(rn, a):
+    rdir = os.path.abspath(os.path.expanduser(a.dir))
+    for v in (rdir, a.repo or ""):
+        if v and not NAME_RE.match(v):
+            raise SystemExit("paths may only use letters, digits and . _ / -")
+    note = ("# Rescue session\n\nThis is the rescue session. The main session may be broken. Start by looking, not changing:\n"
+            "`systemctl --user status 'claude-rc@*'` and `journalctl --user -u claude-rc@<name> -n 50`.\n"
+            "Say what you found, and what you would run, and wait for the owner to say go.\n")
+    if a.repo:
+        note += f"\nThe project is at {a.repo}. Treat it as read-only unless the owner says otherwise.\n"
+    envf = os.path.join(conf_dir(), "rescue.env")
+    if not a.apply:
+        print(f"DRY-RUN  mkdir -p {rdir} {conf_dir()}\nDRY-RUN  write {envf} (mode 600):\n{rescue_env(rdir)}DRY-RUN  write {rdir}/CLAUDE.md")
+        return
+    os.makedirs(rdir, exist_ok=True)
+    os.makedirs(conf_dir(), exist_ok=True)
+    fd = os.open(envf, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        f.write(rescue_env(rdir))
+    os.chmod(envf, 0o600)
+    with open(os.path.join(rdir, "CLAUDE.md"), "w") as f:
+        f.write(note)
+    print(f"wrote {envf} and {rdir}/CLAUDE.md. Next: aios-rescue start --apply")
+
+
+def start(rn, a):
+    if not os.path.exists(os.path.join(conf_dir(), "rescue.env")) and a.apply:
+        raise SystemExit("no rescue.env yet: run `aios-rescue setup --apply` first")
+    rn.run(["systemctl", "--user", "enable", "--now", UNIT])
+    print("\nOn your phone: open claude.ai/code or the Claude app and pick the session named \"rescue\".")
+
+
+def status(rn, a):
+    r = rn.run(["systemctl", "--user", "is-active", UNIT], read=True)
+    print(f"{UNIT} is {(r.stdout or '').strip() or 'unknown'}")
+
+
+def stop(rn, a):
+    rn.run(["systemctl", "--user", "disable", "--now", UNIT])
+
+
+def main(argv=None, runner=None):
+    ap = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    ap.add_argument("cmd", choices=["setup", "start", "status", "stop"])
+    ap.add_argument("--dir", default="~/aios-rescue")
+    ap.add_argument("--repo")
+    ap.add_argument("--apply", action="store_true", help="really run (default is a dry run)")
+    a = ap.parse_args(argv)
+    rn = runner or Runner(a.apply)
+    {"setup": setup, "start": start, "status": status, "stop": stop}[a.cmd](rn, a)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

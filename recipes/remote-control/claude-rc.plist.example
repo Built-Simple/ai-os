@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- macOS equivalent of the systemd unit. UNTESTED: written from launchd's documented behaviour, not run on a Mac.
+     Copy to ~/Library/LaunchAgents/ai.aios.claude-rc.work.plist, replace every YOURNAME / path, then:
+       launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/ai.aios.claude-rc.work.plist
+     Stop it:  launchctl bootout gui/$(id -u)/ai.aios.claude-rc.work
+     It runs when you are logged in (a LaunchAgent). KeepAlive restarts it after a crash; rc-run.sh does the backoff.
+     Put the same values as env.example into EnvironmentVariables below (launchd has no EnvironmentFile). -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>ai.aios.claude-rc.work</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/YOURNAME/.local/share/aios-rc/rc-run.sh</string>
+    <string>work</string>
+  </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/Users/YOURNAME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin</string>
+    <key>RC_NAME</key><string>work</string>
+    <key>RC_DIR</key><string>/Users/YOURNAME/path/to/project</string>
+    <key>RC_PERMISSION_MODE</key><string>default</string>
+    <key>RC_STATE_DIR</key><string>/Users/YOURNAME/.local/state/aios-rc</string>
+  </dict>
+  <key>RunAtLoad</key><true/>
+  <key>KeepAlive</key><true/>
+  <key>ThrottleInterval</key><integer>10</integer>
+  <key>StandardOutPath</key><string>/Users/YOURNAME/.local/state/aios-rc/work.log</string>
+  <key>StandardErrorPath</key><string>/Users/YOURNAME/.local/state/aios-rc/work.log</string>
+</dict>
+</plist>

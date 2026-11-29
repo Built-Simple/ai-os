@@ -1,0 +1,2 @@
+[{"id":7,"name":"Garden hose 20m","short_description":"<p>Green hose</p>","is_in_stock":true,"categories":[{"name":"Garden"}],"prices":{"price":"2450","currency_code":"USD","currency_minor_unit":2}},
+{"id":8,"name":"Hose reel","description":"Wall mount","is_in_stock":false,"categories":[],"prices":{"price":"3900","currency_code":"USD","currency_minor_unit":2}}]

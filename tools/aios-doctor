@@ -1,0 +1,324 @@
+#!/usr/bin/env python3
+"""aios-doctor: plain-words health check for an AI OS repo.
+
+Each check says what it found and, if something is wrong, ONE fix line.
+It prints names and versions only: never a token, never file content.
+Exit 0 only if every required check passes.
+
+Usage: aios-doctor [--dir PATH] [--offline]
+Env:   AIOS_UPSTREAM  git URL or path to read release tags from
+       (default: the public template).
+"""
+import sys
+
+
+def python_ok(version_info=None):
+    """The doctor needs Python 3.7+ (subprocess capture_output). Old Macs may ship older."""
+    return tuple((version_info or sys.version_info)[:2]) >= (3, 7)
+
+
+if not python_ok():
+    sys.stderr.write("aios-doctor needs Python 3.7 or newer. macOS: run  xcode-select --install  "
+                     "or  brew install python  and use  python3 tools/aios-doctor\n")
+    sys.exit(2)
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+
+UPSTREAM_DEFAULT = "https://github.com/Built-Simple/ai-os.git"
+HARNESSES = [("claude", "Claude Code"), ("codex", "Codex CLI"),
+             ("gemini", "Gemini CLI"), ("opencode", "opencode"),
+             ("goose", "Goose")]
+PASSWORD_MANAGERS = [("bw", "Bitwarden CLI"), ("op", "1Password CLI")]
+PLACEHOLDER = re.compile(r"<[A-Z][A-Z0-9_]{2,}(?::[^>\n]*)?>")
+VERSION_RE = re.compile(r"\d+(?:\.\d+)+")
+
+
+EXTRA_PATH_MAC = ["/opt/homebrew/bin", "/usr/local/bin", "~/.local/bin"]
+PATH_ADDED = []   # folders we added to PATH for this run (macOS, or AIOS_EXTRA_PATH)
+
+
+def extend_path(environ=None, platform=None):
+    """macOS only by default (untested on a real Mac): a new Terminal often lacks Homebrew and
+    ~/.local/bin on PATH. Append them (last, so nothing is shadowed). AIOS_EXTRA_PATH
+    (colon separated; set but empty = nothing) overrides the list on any platform."""
+    environ = os.environ if environ is None else environ
+    platform = sys.platform if platform is None else platform
+    if "AIOS_EXTRA_PATH" in environ:
+        wanted = [p for p in environ["AIOS_EXTRA_PATH"].split(os.pathsep) if p]
+    elif platform == "darwin":
+        wanted = EXTRA_PATH_MAC
+    else:
+        return []
+    have = environ.get("PATH", "").split(os.pathsep)
+    added = []
+    for p in wanted:
+        p = os.path.expanduser(p)
+        if os.path.isdir(p) and p not in have and p not in added:
+            added.append(p)
+    if added:
+        environ["PATH"] = os.pathsep.join([environ.get("PATH", "")] + added) if environ.get("PATH") else os.pathsep.join(added)
+    return added
+
+
+def path_hint(cmd):
+    """If cmd was only found because we extended PATH, say how to make that permanent."""
+    found = shutil.which(cmd)
+    if found and os.path.dirname(found) in PATH_ADDED:
+        return " [not on your PATH yet: add  export PATH=\"$PATH:%s\"  to ~/.zprofile]" % os.path.dirname(found)
+    return ""
+
+
+def run(cmd, cwd=None, timeout=15, env=None):
+    """Run a command; return (code, stdout). Never raises."""
+    try:
+        p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
+                           timeout=timeout, env=env)
+        return p.returncode, p.stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def version_of(cmd):
+    code, out = run([cmd, "--version"], timeout=10)
+    m = VERSION_RE.search(out or "")
+    return m.group(0) if (code == 0 and m) else None
+
+
+def semver(text):
+    m = re.fullmatch(r"v?(\d+)\.(\d+)\.(\d+)", text.strip())
+    return tuple(int(x) for x in m.groups()) if m else None
+
+
+class Report:
+    def __init__(self):
+        self.required_failed = 0
+        self.warned = 0
+
+    def ok(self, name, detail=""):
+        print("[ok]   %s%s" % (name, ": " + detail if detail else ""))
+
+    def info(self, name, detail):
+        print("[skip] %s: %s" % (name, detail))
+
+    def bad(self, name, problem, fix, required=True):
+        tag = "[FIX]" if required else "[note]"
+        print("%-6s %s: %s" % (tag, name, problem))
+        print("       fix: %s" % fix)
+        if required:
+            self.required_failed += 1
+        else:
+            self.warned += 1
+
+
+def check_git(r):
+    v = version_of("git")
+    if v:
+        r.ok("git is installed", v)
+        return True
+    r.bad("git is installed", "git was not found.",
+          "install git (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git).")
+    return False
+
+
+def gh_signed_in():
+    if not shutil.which("gh"):
+        return None
+    code, _ = run(["gh", "auth", "status"], timeout=20)
+    return code == 0
+
+
+def check_github(r):
+    s = gh_signed_in()
+    if s is None:
+        r.bad("GitHub is signed in", "the GitHub CLI (gh) was not found.",
+              "install it from https://cli.github.com, then run: gh auth login")
+    elif s:
+        r.ok("GitHub is signed in")
+    else:
+        r.bad("GitHub is signed in", "gh is installed but not signed in.",
+              "run: gh auth login")
+    return s
+
+
+def is_git_repo(d):
+    code, _ = run(["git", "rev-parse", "--is-inside-work-tree"], cwd=d)
+    return code == 0
+
+
+def check_private(r, d, signed_in, has_remote):
+    name = "this repo is private"
+    if not has_remote:
+        r.bad(name, "there is no GitHub copy to check yet.",
+              "create it: gh repo create <name> --private --source . --push")
+        return
+    if not signed_in:
+        r.bad(name, "cannot tell until GitHub is signed in.", "run: gh auth login")
+        return
+    code, out = run(["gh", "repo", "view", "--json", "isPrivate", "-q", ".isPrivate"],
+                    cwd=d, timeout=30)
+    out = out.strip().lower()
+    if code == 0 and out == "true":
+        r.ok(name)
+    elif code == 0 and out == "false":
+        r.bad(name, "this repo is PUBLIC, so anyone can read your memory and rules.",
+              "make it private: gh repo edit --visibility private --accept-visibility-change-consequences")
+    else:
+        r.bad(name, "could not read the repo's visibility from GitHub.",
+              "check the remote with: git remote -v")
+
+
+def check_rules(r, d):
+    name = "rules file is filled in"
+    present = [f for f in ("CLAUDE.md", "AGENTS.md") if os.path.isfile(os.path.join(d, f))]
+    if not present:
+        r.bad(name, "neither CLAUDE.md nor AGENTS.md exists.",
+              "copy templates/CLAUDE.md to CLAUDE.md, then ask your agent to fill it in.")
+        return
+    problems = []
+    for f in present:
+        try:
+            with open(os.path.join(d, f), encoding="utf-8", errors="replace") as fh:
+                text = fh.read()
+        except OSError:
+            problems.append("%s (unreadable)" % f)
+            continue
+        text = re.sub(r"<!--.*?-->", "", text, flags=re.S)
+        n = len(PLACEHOLDER.findall(text))
+        if n:
+            problems.append("%s (%d blanks left)" % (f, n))
+    if problems:
+        r.bad(name, "blanks like <OWNER> are still in " + ", ".join(problems) + ".",
+              "open your agent here and say: read setup/intake.md, interview me, then fill in every blank in my rules files.")
+    else:
+        r.ok(name, ", ".join(present))
+
+
+def check_harness(r):
+    name = "an AI harness is installed"
+    found = []
+    for cmd, label in HARNESSES:
+        if shutil.which(cmd):
+            found.append("%s %s%s" % (label, version_of(cmd) or "(version unknown)", path_hint(cmd)))
+    if found:
+        r.ok(name, "; ".join(found))
+    else:
+        r.bad(name, "none of claude, codex, gemini, opencode or goose was found.",
+              "run ./install.sh --harness claude (it prints the vendor's install command) and sign in yourself.")
+
+
+def check_password_manager(r):
+    name = "a password manager CLI is available"
+    found = []
+    for cmd, label in PASSWORD_MANAGERS:
+        if shutil.which(cmd):
+            found.append("%s %s" % (label, version_of(cmd) or "(version unknown)"))
+    if found:
+        r.ok(name, "; ".join(found))
+    else:
+        r.bad(name, "no Bitwarden (bw) or 1Password (op) CLI found. Optional, but it is how your agent uses a key without seeing it.",
+              "follow connectors.md (Bitwarden has a free plan), then read lessons/04.", required=False)
+
+
+def check_backup(r, d):
+    name = "the repo is backed up (pushed)"
+    code, remotes = run(["git", "remote"], cwd=d)
+    if code != 0 or not remotes.strip():
+        r.bad(name, "this repo has no remote, so nothing is backed up.",
+              "gh repo create <name> --private --source . --push")
+        return False
+    code, up = run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd=d)
+    if code != 0:
+        r.bad(name, "this branch is not linked to a remote branch.",
+              "git push -u origin HEAD")
+        return True
+    code, n = run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=d)
+    n = n.strip() or "0"
+    if code == 0 and n != "0":
+        r.bad(name, "%s commit(s) are not pushed yet." % n, "git push")
+    else:
+        r.ok(name)
+    code, st = run(["git", "status", "--porcelain"], cwd=d)
+    changed = len([l for l in st.splitlines() if l.strip()]) if code == 0 else 0
+    if changed:
+        r.bad("all changes are saved", "%d file(s) changed but not committed, so they are not in the backup." % changed,
+              "git add -A && git commit -m \"docs: save my changes\" && git push", required=False)
+    return True
+
+
+def check_version(r, d, offline):
+    name = "template version"
+    try:
+        with open(os.path.join(d, "VERSION"), encoding="utf-8") as fh:
+            mine_text = fh.read().strip()
+    except OSError:
+        r.info(name, "no VERSION file in this repo.")
+        return
+    mine = semver(mine_text)
+    if mine is None:
+        r.info(name, "VERSION file is not a version number.")
+        return
+    if offline:
+        r.info(name, "%s (offline: newest release not checked)" % mine_text)
+        return
+    upstream = os.environ.get("AIOS_UPSTREAM", UPSTREAM_DEFAULT)
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", SSH_ASKPASS="true",
+               GCM_INTERACTIVE="never")  # no credential-helper pop-ups (macOS keychain / GCM)
+    code, out = run(["git", "ls-remote", "--tags", "--refs", upstream], timeout=15, env=env)
+    if code != 0:
+        r.info(name, "%s (could not reach the template to compare; skipped)" % mine_text)
+        return
+    tags = []
+    for line in out.splitlines():
+        ref = line.split("\t")[-1].replace("refs/tags/", "")
+        sv = semver(ref)
+        if sv:
+            tags.append(sv)
+    behind = len([t for t in tags if t > mine])
+    if behind:
+        newest = max(tags)
+        r.bad(name, "%s, newest release is %s (%d release%s behind)." % (
+            mine_text, ".".join(map(str, newest)), behind, "" if behind == 1 else "s"),
+            "ask your agent to read the release notes and apply the new files (aios-update is planned).",
+            required=False)
+    else:
+        r.ok(name, "%s, up to date" % mine_text)
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(prog="aios-doctor", description=__doc__.split("\n")[0])
+    ap.add_argument("--dir", default=".", help="the AI OS repo (default: here)")
+    ap.add_argument("--offline", action="store_true", help="skip the release check")
+    a = ap.parse_args(argv)
+    d = os.path.abspath(a.dir)
+    PATH_ADDED[:] = extend_path()
+    r = Report()
+    print("aios-doctor: checking %s\n" % os.path.basename(d))
+    git_ok = check_git(r)
+    signed_in = check_github(r)
+    if git_ok and os.path.isdir(d) and is_git_repo(d):
+        has_remote = bool(run(["git", "remote"], cwd=d)[1].strip())
+        check_private(r, d, signed_in, has_remote)
+        check_rules(r, d)
+        check_harness(r)
+        check_password_manager(r)
+        check_backup(r, d)
+        check_version(r, d, a.offline)
+    else:
+        r.bad("this folder is an AI OS repo", "%s is not a git repo." % os.path.basename(d),
+              "run ./install.sh, or cd into your repo and run aios-doctor again.")
+        check_harness(r)
+        check_password_manager(r)
+    print()
+    if r.required_failed:
+        print("%d thing(s) to fix before this is done. Fix them top to bottom, then run aios-doctor again." % r.required_failed)
+        return 1
+    print("All required checks passed.%s" % (" (%d optional note(s) above.)" % r.warned if r.warned else ""))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

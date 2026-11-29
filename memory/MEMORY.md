@@ -1,0 +1,3 @@
+- [Cheap checks first](cheap-checks-first.md) - run a script before calling a model; wake an agent only on a real hit
+- [Launch checklist project](launch-checklist-project.md) - the example shop's spring launch: what is decided and what is open
+- [Supplier portal](supplier-portal.md) - where the example shop's supplier orders are tracked and how to check it
