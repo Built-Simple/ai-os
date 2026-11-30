@@ -30,6 +30,7 @@ method, not of anyone's content.
 - `docs/` - live facts, jobs and needs-owner files, plus postmortem, runbook
   and plan templates.
 - `lessons/` - the v0.1 lessons pack: 20 short lessons on running agents safely.
+- `guide/` - the free course your own agent takes you through: lessons 0.1 to 3.3, each with a check that has to pass (`tools/guide`). Part 4 and the branches aren't written yet.
 - `setup/` and `profiles/` - the intake questions and four example profiles.
 - `recipes/` - step-by-step recipes: `git-as-bus/` (the repo as shared memory and message bus, with a hand-off tool) and `drive-for-big-files/` (Drive or any rclone remote for media and backups, with verified copies).
 - `recipes/crm-free/` and `recipes/crm-connectors/` - a free CRM your agent runs (SQLite or spreadsheets, custom fields, outcome feedback), and connectors that put HubSpot, Airtable and others behind one interface with a dry-run two-way sync.

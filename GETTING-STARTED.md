@@ -11,16 +11,16 @@ time, and onto **your own computer, in a repo you own**. Your rules, your memory
 Any agent you point at the folder starts the day knowing who it works for and what is next.
 
 It is free. Nobody wires the workflows up for you ahead of time, because the only wiring there is: signing in to your own
-accounts. You pay us only if you want help setting it up.
+accounts. You pay only if you want help setting it up.
 
-## What you need: the base
+## What you need: the free base
 
 The base is three things on **a computer you own** (Linux is tested with stand-ins; macOS has **not been tested on a real Mac**, see `docs/macos-notes.md`; Windows through WSL, untested):
 
 1. **Bitwarden**, your password manager. Your agent can use a key from it without ever seeing the key, so nothing
    secret goes into a chat. It's free, and you can host it yourself later if you want.
 2. **Claude Code**, the agent. It's our current pick; any CLI agent from the list in `profiles/README.md` works. **Claude Code needs a paid Claude plan or a
-   pay-as-you-go account: the free claude.ai plan does not include it.** You sign
+   pay-as-you-go account: the free claude.ai plan does not include it.** The other two have free plans. You sign
    in to your own AI plan yourself (for example Claude Pro); we never see it. To have it come back by itself after a
    crash or a restart, see `recipes/remote-control/` (tested with stand-ins on Linux; macOS untested).
 3. **GitHub**, with two repos: **this one**, our public docs and workflows that you read from, and **your own private
@@ -71,5 +71,5 @@ and tune them with you, because only you know what good looks like.
 
 ## What to read next
 
-`workflows/README.md` (the starter workflows: none ready yet, and why), `lessons/README.md` (twenty short lessons on running agents safely),
+Open your agent in the folder and say **"continue the guide"** (`guide/README.md`). Or read: `workflows/README.md` (the starter workflows: none ready yet, and why), `lessons/README.md` (twenty short lessons on running agents safely),
 `recipes/` (a mailbox for your agents, a free CRM, Drive for big files, a weekly reorder check), `tool-library/` (every tool we tried, with verdicts and lessons).

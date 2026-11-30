@@ -4,7 +4,7 @@ Setup follows the person. There is no default stack: the answers below set a **p
 profile decides the harness, model provider, memory store, connectors and approval rules. Write the result to
 `config/profile.toml` in your repo: the choices and the reasons, never the data itself.
 
-## The eight questions
+## The nine questions
 
 1. **Who and what.** Is this for a business, a person, or a site? How many people and roles? What are the three to five
    jobs it should do first?
@@ -20,6 +20,30 @@ profile decides the harness, model provider, memory store, connectors and approv
 7. **Who touches it.** Who approves posts, sends and payments? Who may see what? Are minors involved?
 8. **Risk tolerance.** What must never happen (a wrong email to a patient, a post without review)? This sets the
    draft-first and approval rules.
+
+9. **In two weeks.** Ask it last, in these words: **"What do you want it doing for you in two weeks?"** Map the answer to at
+   most **two** branches of the guide, say why in one sentence, and ask for a yes. Only then run
+   `python3 tools/guide branch <letters> "<why, in their words>"`. A no means ask again, not pick for them.
+
+   | They say something like | Branches |
+   |---|---|
+   | a business: customers, quotes, mail | D and F, or D and E for a website, or D and G for ordering |
+   | making videos or posts, and the computer has an NVIDIA card | B and C |
+   | making videos or posts, no such card | C |
+   | home and family | H and I |
+   | "I like computers", servers | K |
+   | nothing that fits | D |
+
+   Then write `config/team.json`: a main chat and one project chat for each job they named (at most 7, usually 2 or 3), and ask only
+   what to call the main one. Leave Chrome off: add `"chrome": true` only if they ask for it. `guide/your-team.md` says the rest.
+
+   Tell them plainly that the branches aren't written yet, and what they can already use from `recipes/`.
+
+## Taking them through the guide
+
+When they say "continue the guide": run `python3 tools/guide next`, open the lesson it names, do the part called **Your agent**,
+hand them the part called **You** one step at a time, then run the **Check** yourself. If it isn't passed, say what it said and stay
+on that lesson. Never edit `guide/progress.md`, never answer an account question for them, and never move on without a pass.
 
 ## Compliance wording
 

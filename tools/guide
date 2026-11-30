@@ -1,0 +1,636 @@
+#!/usr/bin/env python3
+"""guide: the guide's bookkeeper. Your agent runs the lessons with you; this decides what has passed.
+
+Usage: guide next               the first lesson that is open and hasn't passed
+       guide status             every lesson, re-checked
+       guide check 1.2          run one lesson's check; only a pass is written down
+       guide skip 2.3 "why"     skip a lesson you don't need (it stays listed)
+       guide branch B C "why"   record the one or two branches your intake picked
+       guide account github     show which GitHub account this is, ask, stop unless you say it's yours
+       guide account vault      the same for Bitwarden
+
+It prints names and results, never a password, a key or a file's contents. guide/progress.md is written from
+checks that passed. Editing it by hand doesn't help: every use of it runs the checks again.
+
+What this stops, and what it doesn't. The yes to "is this account yours?" is asked on the terminal itself (/dev/tty), with
+anything typed beforehand thrown away, and the account is looked at again after you answer. That stops an agent that runs
+this with no terminal, pipes in an answer, types ahead, or says "done" without asking, and it stops a different account
+being signed in later without you knowing. It does NOT stop an agent running as your user that opens a terminal of its own
+(a pty), reads the question and types the answer, or that writes local/guide/confirmed.json or guide/progress.md itself:
+the same user can do anything this tool can. The row for 3.2 can't be re-run without you (the vault must be unlocked by
+hand), so a recorded 3.2 pass is trusted as written for as long as 3.1 stands. Nothing in a file closes this; only you,
+at your own terminal, do. This stops mistakes and wishful "done"s, not a determined agent.
+"""
+import sys
+
+
+def python_ok(version_info=None):
+    return tuple((version_info or sys.version_info)[:2]) >= (3, 7)
+
+
+if not python_ok():
+    sys.stderr.write("guide needs Python 3.7 or newer.\n")
+    sys.exit(2)
+
+import datetime
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+
+PROGRESS = "guide/progress.md"
+CONFIRMED = "local/guide/confirmed.json"
+NEVER_SKIP = ("1.1", "1.2", "1.3", "2.1", "2.2", "3.1")
+PLACEHOLDER = re.compile(r"<[A-Z][A-Z0-9_]*(?::[^>]*)?>")
+ROW = re.compile(r"^\| ([0-9]\.[0-9]) \| (passed|skipped) \| ([0-9]{4}-[0-9]{2}-[0-9]{2}) \| (.*) \|$")
+BRANCH = re.compile(r"^Branches: ([B-K](?: [B-K])?) \| (.*)$")
+MARK = "<!-- written by tools/guide from checks that passed; hand edits are dropped -->"
+
+
+class Stop(Exception):
+    pass
+
+
+def out(text=""):
+    sys.stdout.write(str(text).encode("ascii", "backslashreplace").decode("ascii") + "\n")
+    sys.stdout.flush()
+
+
+def run(cmd, cwd=None, timeout=30):
+    """(exit code, stdout). Never raises, never asks for a password."""
+    exe = shutil.which(cmd[0])
+    if not exe:
+        return 127, ""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    try:
+        p = subprocess.run([exe] + cmd[1:], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=timeout)
+        return p.returncode, p.stdout.decode("utf-8", "replace")
+    except (OSError, subprocess.TimeoutExpired):
+        return 127, ""
+
+
+def one_line(text, n=200):
+    return re.sub(r"[^\x20-\x7e]+", " ", str(text)).replace("|", "/").strip()[:n]
+
+
+class Repo:
+    def __init__(self, top):
+        self.top = top
+
+    def path(self, rel):
+        return os.path.join(self.top, *rel.split("/"))
+
+    def read(self, rel):
+        try:
+            with open(self.path(rel), encoding="utf-8", errors="replace") as fh:
+                return fh.read()
+        except OSError:
+            return None
+
+    def git(self, *args):
+        return run(["git"] + list(args), cwd=self.top)
+
+    def committed(self, rel):
+        """The file is in the last commit, exactly as it is on disk."""
+        if self.read(rel) is None:
+            return False
+        if self.git("cat-file", "-e", "HEAD:" + rel)[0] != 0:
+            return False
+        code, st = self.git("status", "--porcelain", "--ignored", "--", rel)
+        return code == 0 and not st.strip()
+
+    def changed_since_start(self, rel):
+        code, roots = self.git("rev-list", "--max-parents=0", "HEAD")
+        if code != 0 or not roots.split():
+            return False
+        a = self.git("rev-parse", "-q", "--verify", "%s:%s" % (roots.split()[-1], rel))
+        b = self.git("rev-parse", "-q", "--verify", "HEAD:" + rel)
+        return b[0] == 0 and a[1] != b[1]
+
+
+# -------------------------------------------------------------- who is signed in
+
+def github_account():
+    code, txt = run(["gh", "api", "user", "--jq", "[.id, .login] | @tsv"], timeout=30)
+    m = re.match(r"\A([0-9]+)\t([A-Za-z0-9][A-Za-z0-9_-]*)\n?\Z", txt)
+    if code != 0 or not m:
+        raise Stop("GitHub didn't say who is signed in. Run:  gh auth status")
+    return {"key": "github:%s:%s" % m.groups(), "show": m.group(2), "type": m.group(2), "what": "GitHub account"}
+
+
+def vault_account():
+    code, txt = run(["bw", "status"], timeout=30)
+    try:
+        d = json.loads(txt.strip().splitlines()[-1]) if code == 0 and txt.strip() else {}
+    except ValueError:
+        d = {}
+    email = d.get("userEmail")
+    server = d.get("serverUrl") or "https://vault.bitwarden.com"
+    if d.get("status") not in ("locked", "unlocked") or not isinstance(email, str) or not re.match(r"\A[\x21-\x7e]+\Z", email):
+        raise Stop("Bitwarden didn't say whose vault is signed in. Run:  bw status")
+    key = hashlib.sha256(("%s\n%s" % (server, email)).encode()).hexdigest()
+    return {"key": "vault:" + key, "show": "%s at %s" % (email, one_line(server)), "type": email, "what": "Bitwarden vault"}
+
+
+ACCOUNTS = {"github": github_account, "vault": vault_account}
+SWITCH = {
+    "github": "Sign out:  gh auth logout --hostname github.com\nThen sign in again:  gh auth login --web\n"
+              "Your browser may be signed in to GitHub as someone else: check the name on GitHub's page BEFORE you approve.",
+    "vault": "Sign out:  bw logout\nThen sign in again, typing YOUR email:  bw login",
+}
+
+
+def write_file(path, text, mode):
+    """Write through a temp file made fresh, never through a link someone left at its name, then swap it in."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + ".tmp"
+    try:
+        os.unlink(tmp)
+    except FileNotFoundError:
+        pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_NOFOLLOW", 0), mode)
+    with os.fdopen(fd, "w", encoding="ascii") as fh:
+        fh.write(text)
+    os.replace(tmp, path)
+
+
+def confirmed(repo, kind):
+    try:
+        d = json.loads(repo.read(CONFIRMED) or "{}")
+        return d.get(kind) if isinstance(d, dict) else None
+    except ValueError:
+        return None
+
+
+def ask_tty(prompt):
+    """Ask the person on the terminal itself. No terminal means no answer."""
+    try:
+        import termios
+        fd = os.open("/dev/tty", os.O_RDWR | getattr(os, "O_NOCTTY", 0))
+    except (ImportError, OSError):
+        return None
+    try:
+        termios.tcflush(fd, termios.TCIFLUSH)      # nothing typed before the question answers it
+        os.write(fd, prompt.encode("ascii", "backslashreplace"))
+        buf = b""
+        while b"\n" not in buf:
+            c = os.read(fd, 1024)
+            if not c:
+                return None
+            buf += c
+        return buf.split(b"\n", 1)[0].decode("utf-8", "replace").rstrip("\r")
+    except (OSError, termios.error):
+        return None
+    finally:
+        os.close(fd)
+
+
+def cmd_account(repo, kind):
+    a = ACCOUNTS[kind]()
+    if run(["git", "check-ignore", "-q", CONFIRMED], cwd=repo.top)[0] != 0 or repo.git("ls-files", "--", CONFIRMED)[1].strip():
+        raise Stop("local/ must be ignored by git before I note an account there. Put  local/  in .gitignore.")
+    out("%s signed in on this computer: %s" % (a["what"], a["show"]))
+    ans = ask_tty("Is that YOURS, and the one you want your AI OS to use?\n%s: %s\nType it again to say yes; anything else stops: "
+                  % (a["what"], a["show"]))
+    if ans is None:
+        raise Stop("There is no terminal to ask you on. Open a terminal yourself, in this folder, and run:\n"
+                   "  python3 tools/guide account %s\nYour agent can't answer this one for you." % kind)
+    data = {}
+    try:
+        data = json.loads(repo.read(CONFIRMED) or "{}")
+    except ValueError:
+        pass
+    if not isinstance(data, dict):
+        data = {}
+    data.pop(kind, None)
+    # Asked while it was being answered? Look again, so the yes is about this account and no other.
+    good = ans == a["type"] and ACCOUNTS[kind]()["key"] == a["key"]
+    if good:
+        data[kind] = a["key"]
+    write_file(repo.path(CONFIRMED), json.dumps(data), 0o600)
+    if not good:
+        out("STOPPED. Nothing was made or changed with that account.")
+        out(SWITCH[kind])
+        return 1
+    out("Noted: this is your %s. If another one is ever signed in here, the lesson's check fails until you say so again." % a["what"])
+    return 0
+
+
+def account_ok(repo, kind):
+    a = ACCOUNTS[kind]()
+    c = confirmed(repo, kind)
+    if c is None:
+        return "nobody has said yet that this %s is theirs. Run it yourself:  python3 tools/guide account %s" % (a["what"], kind)
+    if c != a["key"]:
+        return "STOP: a DIFFERENT %s is signed in now than the one you said is yours.\n%s" % (a["what"], SWITCH[kind])
+    return None
+
+
+# ----------------------------------------------------------------------- checks
+# Each returns None for a pass, or plain words for what is missing.
+
+def c01(r):
+    t = r.read("notes/what-i-want.md") or ""
+    body = " ".join(l for l in t.splitlines() if not l.startswith("#"))
+    if len(re.findall(r"[^.!?]{10,}[.!?](?:\s|$)", body)) < 2:
+        return "notes/what-i-want.md needs at least two sentences, in your words, about what you want it to do."
+    return None if r.committed("notes/what-i-want.md") else "notes/what-i-want.md isn't saved in git yet (commit it)."
+
+
+def c02(r):
+    miss = [n for n in ("git", "gh", "claude") if run([n, "--version"])[0] != 0]
+    return "not found or not working: %s. Lesson 1.1 or 2.1 installs it." % ", ".join(miss) if miss else None
+
+
+def c03(r):
+    t = r.read("config/profile.toml")
+    if not t or len(t.strip()) < 40:
+        return "config/profile.toml isn't there yet. Your agent writes it from your answers to setup/intake.md."
+    if not r.committed("config/profile.toml"):
+        return "config/profile.toml isn't saved in git yet (commit it)."
+    return None if load(r)["branches"] else "no branch is recorded. Ask the last question in setup/intake.md, then:  python3 tools/guide branch ..."
+
+
+def c11(r):
+    if run(["claude", "--version"])[0] != 0:
+        return "claude isn't installed, or isn't on this terminal's PATH."
+    code, txt = run(["claude", "auth", "status"], timeout=60)
+    try:
+        ok = code == 0 and json.loads(txt).get("loggedIn") is True
+    except (ValueError, AttributeError):
+        ok = False
+    return None if ok else "Claude Code isn't signed in. Run  claude  yourself and sign in."
+
+
+def c12(r):
+    t = r.read("CLAUDE.md")
+    if t is None:
+        return "there is no CLAUDE.md. Copy templates/CLAUDE.md, then have your agent fill it in with you."
+    n = len(PLACEHOLDER.findall(re.sub(r"<!--.*?-->", "", t, flags=re.S)))
+    if n:
+        return "CLAUDE.md still has %d blank(s) like <OWNER>." % n
+    if len(t.strip()) < 200:
+        return "CLAUDE.md is nearly empty."
+    return None if r.committed("CLAUDE.md") else "CLAUDE.md isn't saved in git yet (commit it)."
+
+
+def c13(r):
+    try:
+        want = json.loads(r.read("guide/deny-rules.json"))["permissions"]["deny"]
+        have = json.loads(r.read(".claude/settings.json") or "{}")
+        have = have["permissions"]["deny"]
+        ok = isinstance(have, list) and want
+    except (ValueError, KeyError, TypeError):
+        return ".claude/settings.json has no readable deny list. Copy the one in guide/deny-rules.json into it."
+    if not ok:
+        return ".claude/settings.json has no deny list."
+    miss = [w for w in want if w not in have]
+    if miss:
+        return "%d deny rule(s) are missing from .claude/settings.json, for example %s" % (len(miss), one_line(miss[0]))
+    undo = [h for h in have if isinstance(h, str) and re.match(r"^[A-Za-z]+\(\s*!", h)]
+    if undo:
+        return "a rule starting with ! cancels deny rules: %s" % one_line(undo[0])
+    return None if r.committed(".claude/settings.json") else ".claude/settings.json isn't saved in git yet (commit it)."
+
+
+def c14(r):
+    t = r.read("docs/needs-owner.md") or ""
+    rows = [l for l in t.splitlines() if re.match(r"^\| *[0-9]+ *\|", l) and "(example)" not in l and re.search(r"refus|denied|not allowed", l, re.I)]
+    if not rows:
+        return "docs/needs-owner.md has no row of your own about something refused. Do the exercise first."
+    return None if r.committed("docs/needs-owner.md") else "docs/needs-owner.md isn't saved in git yet (commit it)."
+
+
+def c21(r):
+    return account_ok(r, "github")
+
+
+def c22(r):
+    bad = account_ok(r, "github")
+    if bad:
+        return bad
+    me = github_account()["show"]
+    code, url = r.git("remote", "get-url", "origin")
+    m = re.match(r"\A(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?\n?\Z", url)
+    if code != 0 or not m:
+        return "this repo has no GitHub copy called origin."
+    if m.group(1).lower() != me.lower():
+        return "STOP: this repo belongs to %s, but you are signed in as %s." % (m.group(1), me)
+    code, vis = run(["gh", "repo", "view", "%s/%s" % m.groups(), "--json", "visibility", "--jq", ".visibility"])
+    if code != 0 or vis.strip() != "PRIVATE":
+        return "STOP: GitHub doesn't say this repo is private (it says: %s)." % (one_line(vis) or "nothing")
+    code, n = r.git("rev-list", "--count", "@{u}..HEAD")
+    if code != 0 or n.strip() != "0":
+        return "your last commits aren't on GitHub yet (push them)."
+    if r.git("ls-files", "--", "local")[1].strip():
+        return "STOP: files in local/ are tracked by git, so they go to GitHub. local/ must stay off it."
+    return None
+
+
+def own_memories(r):
+    res = []
+    for f in sorted(os.listdir(r.path("memory"))) if os.path.isdir(r.path("memory")) else []:
+        if f.endswith(".md") and f != "MEMORY.md" and r.changed_since_start("memory/" + f):
+            res.append(f)
+    return res
+
+
+def memory_problem(r, f):
+    t = r.read("memory/" + f) or ""
+    if not re.match(r"\A---\nname: .+\ndescription: .+\nmetadata:\n  type: (user|feedback|project|reference)\n", t):
+        return "memory/%s doesn't start the way method/memory.md shows." % one_line(f)
+    if "(%s)" % f not in (r.read("memory/MEMORY.md") or ""):
+        return "memory/%s has no line in memory/MEMORY.md." % one_line(f)
+    return None if r.committed("memory/" + f) else "memory/%s isn't saved in git yet (commit it)." % one_line(f)
+
+
+def c23(r):
+    got = [f for f in own_memories(r) if re.search(r"^Source: imported ", r.read("memory/" + f) or "", re.M)]
+    if len(got) < 3:
+        return "fewer than three memories carry a line 'Source: imported <which export> <date>'. (No export? Skip this lesson.)"
+    for f in got:
+        p = memory_problem(r, f)
+        if p:
+            return p
+    code, files = r.git("ls-files")
+    raw = [f for f in files.splitlines() if re.search(r"(^|/)(conversations|chat)\.(json|html)$|export.*\.zip$", f, re.I)]
+    return "STOP: the export itself is in git (%s). Keep it in local/import/." % one_line(raw[0]) if raw else None
+
+
+def c24(r):
+    own = own_memories(r)
+    if len(own) < 3:
+        return "write at least three memories of your own (%d so far)." % len(own)
+    for f in own:
+        p = memory_problem(r, f)
+        if p:
+            return p
+    for f in ("todo/goals.md", "docs/live-facts.md"):
+        if not r.changed_since_start(f) or not r.committed(f):
+            return "%s is still the example, or isn't committed." % f
+    if "2027-03-01" in (r.read("docs/live-facts.md") or ""):
+        return "docs/live-facts.md still has the made-up example rows."
+    return None
+
+
+def c25(r):
+    t = r.read("notes/looked-first.md") or ""
+    for h in ("Looking for:", "Searched:", "Found:", "So I will:"):
+        m = re.search(r"^%s (.{10,})$" % re.escape(h), t, re.M)
+        if not m:
+            return "notes/looked-first.md needs a filled-in line '%s'." % h
+    return None if r.committed("notes/looked-first.md") else "notes/looked-first.md isn't saved in git yet (commit it)."
+
+
+def c31(r):
+    return account_ok(r, "vault")
+
+
+def c32(r):
+    bad = account_ok(r, "vault")
+    if bad:
+        return bad
+    if not os.environ.get("BW_SESSION"):
+        return ("the vault is locked here. Open a terminal yourself, unlock it there (lesson 3.2 shows how), and run this "
+                "check in that same terminal.")
+    code, val = run(["bw", "get", "password", "aios-guide-test"], timeout=60)
+    n = len(val.strip())
+    val = None
+    if code != 0 or n < 12:
+        return "there is no login called aios-guide-test with a password of 12 or more characters in your vault."
+    return None
+
+
+def c33(r):
+    d = r.path("docs/incidents")
+    names = [f for f in sorted(os.listdir(d)) if re.match(r"^[0-9]{4}-[0-9]{2}-[0-9]{2}-.*leak-drill.*\.md$", f)] if os.path.isdir(d) else []
+    if not names:
+        return "no drill is written up in docs/incidents/ (a file named <date>-leak-drill.md)."
+    t = r.read("docs/incidents/" + names[-1])
+    for h in ("What leaked", "Who was told", "Saved first", "Changed at the service", "Still in history"):
+        m = re.search(r"^## %s\n+([^#\n].{9,})" % re.escape(h), t, re.M)
+        if not m:
+            return "the drill's section '%s' is missing or empty." % h
+    return None if r.committed("docs/incidents/" + names[-1]) else "the drill isn't saved in git yet (commit it)."
+
+
+# id -> (title, file, check, lessons that must have passed or been skipped first)
+LESSONS = [
+    ("0.1", "An AI operating system template for Claude Code: what it is", "0.1-what-an-ai-os-is.md", c01, ()),
+    ("0.2", "What you need for Claude Code, and what it costs per month", "0.2-what-you-need.md", c02, ()),
+    ("1.1", "Install Claude Code and sign in", "1.1-install-claude-code.md", c11, ()),
+    ("2.1", "Claude Code and GitHub: sign in to the right account", "2.1-the-right-github-account.md", c21, ("1.1",)),
+    ("2.2", "Claude Code memory in a private GitHub repo", "2.2-your-private-repo.md", c22, ("2.1",)),
+    ("0.3", "Claude Code setup: let it interview you first", "0.3-intake.md", c03, ("1.1", "2.2")),
+    ("1.2", "CLAUDE.md best practices: rules that get followed", "1.2-rules.md", c12, ("2.2",)),
+    ("1.3", "Claude Code permissions: a deny list you can test", "1.3-deny-rules.md", c13, ("1.2",)),
+    ("1.4", "Claude Code permission denied: what should happen next", "1.4-when-refused.md", c14, ("1.3",)),
+    ("2.3", "Import ChatGPT memory and chats to Claude Code", "2.3-bring-your-memory.md", c23, ("2.2", "1.3")),
+    ("2.4", "Claude Code memory: what to save and what goes stale", "2.4-memory-and-todos.md", c24, ("1.2",)),
+    ("2.5", "Before Claude Code builds it: has this been tried already?", "2.5-look-before-you-build.md", c25, ("2.4",)),
+    ("3.1", "Claude Code secrets: connect the right password vault", "3.1-the-right-vault.md", c31, ("1.3",)),
+    ("3.2", "Claude Code secrets management: use a password without reading it", "3.2-use-a-key-unread.md", c32, ("3.1",)),
+    ("3.3", "Leaked API key or password: what to do first", "3.3-when-a-key-leaks.md", c33, ("3.1",)),
+]
+BY_ID = {l[0]: l for l in LESSONS}
+BRANCHES = {
+    "B": ("The render pipeline: build, don't generate", ""), "C": ("Run a channel", ""),
+    "D": ("Email, calendar and mornings", ""), "E": ("A website that stays true", ""),
+    "F": ("Customers", "D"), "G": ("Orders and supplies", ""), "H": ("Files, photos and video", ""),
+    "I": ("Home", ""), "J": ("Browsers and accounts", ""), "K": ("Your own server", ""),
+}
+# Checks that can't be run again without the person (the vault has to be unlocked by hand).
+NEEDS_PERSON = ("3.2",)
+
+
+# --------------------------------------------------------------------- progress
+
+def load(r):
+    res = {"rows": {}, "branches": [], "why": ""}
+    t = r.read(PROGRESS) or ""
+    for line in t.splitlines():
+        m = ROW.match(line)
+        if m and m.group(1) in BY_ID and not (m.group(2) == "skipped" and m.group(1) in NEVER_SKIP):
+            res["rows"][m.group(1)] = m.groups()[1:]
+        m = BRANCH.match(line)
+        if m:
+            res["branches"], res["why"] = m.group(1).split(), m.group(2)
+    return res
+
+
+def save(r, p):
+    lines = ["# Guide progress", "", MARK, ""]
+    if p["branches"]:
+        lines += ["Branches: %s | %s" % (" ".join(p["branches"]), one_line(p["why"])), ""]
+    lines += ["| Lesson | State | Date | Note |", "|---|---|---|---|"]
+    for l in LESSONS:
+        if l[0] in p["rows"]:
+            lines.append("| %s | %s | %s | %s |" % ((l[0],) + tuple(p["rows"][l[0]])))
+    write_file(r.path(PROGRESS), "\n".join(lines) + "\n", 0o644)
+
+
+def check_one(r, lid):
+    try:
+        return BY_ID[lid][3](r)
+    except Stop as e:
+        return str(e)
+    except Exception as e:                       # a check that breaks is a check that didn't pass
+        return "the check itself broke (%s), so this counts as not passed." % type(e).__name__
+
+
+def settled(p, lid):
+    return lid in p["rows"]
+
+
+def refresh(r, p):
+    """Run every recorded pass again. What no longer passes is taken off."""
+    dropped = []
+    for l in LESSONS:
+        row = p["rows"].get(l[0])
+        if row and row[0] == "passed" and l[0] not in NEEDS_PERSON:
+            why = check_one(r, l[0])
+            if why:
+                del p["rows"][l[0]]
+                dropped.append((l[0], why))
+    for l in LESSONS:                            # a lesson can't stay passed when one it stands on isn't
+        if p["rows"].get(l[0], ("",))[0] == "passed" and any(n not in p["rows"] for n in l[4]):
+            del p["rows"][l[0]]
+            dropped.append((l[0], "a lesson it needs no longer passes"))
+    if dropped:
+        save(r, p)
+    return dropped
+
+
+def today():
+    return datetime.date.today().isoformat()
+
+
+def cmd_check(r, lid):
+    l = BY_ID[lid]
+    p = load(r)
+    missing = [n for n in l[4] if not settled(p, n)]
+    if missing:
+        raise Stop("Lesson %s isn't open yet. First: %s" % (lid, ", ".join(missing)))
+    for n in l[4]:
+        if p["rows"][n][0] == "passed" and n not in NEEDS_PERSON:
+            why = check_one(r, n)
+            if why:
+                del p["rows"][n]
+                p["rows"].pop(lid, None)
+                save(r, p)
+                raise Stop("Lesson %s no longer passes, so %s isn't open: %s" % (n, lid, why))
+    why = check_one(r, lid)
+    if why:
+        if p["rows"].pop(lid, None):
+            save(r, p)
+        out("NOT PASSED %s: %s" % (lid, why))
+        return 1
+    p["rows"][lid] = ("passed", today(), "its check passed")
+    save(r, p)
+    out("PASSED %s: %s" % (lid, l[1]))
+    return 0
+
+
+def show_dropped(dropped):
+    for lid, why in dropped:
+        out("No longer passed: %s (%s)" % (lid, why))
+
+
+def cmd_next(r):
+    p = load(r)
+    show_dropped(refresh(r, p))
+    for l in LESSONS:
+        if not settled(p, l[0]) and all(settled(p, n) for n in l[4]):
+            out("Next: lesson %s, %s" % (l[0], l[1]))
+            out("Open:  guide/%s" % l[2])
+            return 0
+    left = [l[0] for l in LESSONS if not settled(p, l[0])]
+    if left:
+        out("Nothing is open. Not passed: %s" % ", ".join(left))
+        return 1
+    out("You have finished every trunk lesson that is written (0.1 to 3.3). Part 4 and the branches aren't written yet.")
+    if p["branches"]:
+        out("Your branches: " + "; ".join("%s, %s" % (b, BRANCHES[b][0]) for b in p["branches"]))
+    return 0
+
+
+def cmd_status(r):
+    p = load(r)
+    show_dropped(refresh(r, p))
+    for l in LESSONS:
+        row = p["rows"].get(l[0])
+        state = row[0] if row else ("open" if all(settled(p, n) for n in l[4]) else "closed")
+        out("%-8s %s  %s" % (state, l[0], l[1]))
+    out("Branches: %s" % (" ".join(p["branches"]) or "none picked yet"))
+    return 0
+
+
+def cmd_skip(r, lid, why):
+    if lid in NEVER_SKIP:
+        raise Stop("Lesson %s can't be skipped: the rest stands on it." % lid)
+    if len(one_line(why)) < 3:
+        raise Stop('Say why in a few words:  guide skip %s "I have no old chats"' % lid)
+    p = load(r)
+    p["rows"][lid] = ("skipped", today(), one_line(why))
+    save(r, p)
+    out("Skipped %s. It stays in the list; run its check any time." % lid)
+    return 0
+
+
+def cmd_branch(r, letters, why):
+    letters = [x.upper() for x in letters]
+    if not 1 <= len(letters) <= 2 or len(set(letters)) != len(letters) or any(x not in BRANCHES for x in letters):
+        raise Stop("Pick one or two different branches, B to K.")
+    if len(one_line(why)) < 10:
+        raise Stop("Say why, in the person's own words as far as you can (at least ten characters).")
+    need = [BRANCHES[x][1] for x in letters if BRANCHES[x][1] and BRANCHES[x][1] not in letters]
+    p = load(r)
+    p["branches"], p["why"] = sorted(letters), one_line(why)
+    save(r, p)
+    out("Recorded: %s" % "; ".join("%s, %s" % (x, BRANCHES[x][0]) for x in sorted(letters)))
+    if need:
+        out("Branch %s comes first for that." % " and ".join(sorted(set(need))))
+    out("Branches open after the trunk. They aren't written yet.")
+    return 0
+
+
+def find_top():
+    code, t = run(["git", "rev-parse", "--show-toplevel"])
+    top = t.rstrip("\n")
+    if code != 0 or not top or not os.path.isfile(os.path.join(top, "guide", "README.md")):
+        raise Stop("Run this inside your AI OS repo (the folder with guide/ in it).")
+    return Repo(top)
+
+
+def main(argv=None):
+    a = list(sys.argv[1:] if argv is None else argv)
+    try:
+        if not a or a in (["--help"], ["-h"]):
+            out(__doc__.strip())
+            return 0
+        cmd = a[0]
+        if cmd in ("check", "skip") and (len(a) < 2 or a[1] not in BY_ID):
+            raise Stop("Which lesson? One of: " + " ".join(l[0] for l in LESSONS))
+        if cmd == "check" and len(a) == 2:
+            return cmd_check(find_top(), a[1])
+        if cmd == "next" and len(a) == 1:
+            return cmd_next(find_top())
+        if cmd == "status" and len(a) == 1:
+            return cmd_status(find_top())
+        if cmd == "skip" and len(a) == 3:
+            return cmd_skip(find_top(), a[1], a[2])
+        if cmd == "branch" and len(a) in (3, 4):
+            return cmd_branch(find_top(), a[1:-1], a[-1])
+        if cmd == "account" and len(a) == 2 and a[1] in ACCOUNTS:
+            return cmd_account(find_top(), a[1])
+        raise Stop("I don't know that. Try:  python3 tools/guide --help")
+    except Stop as e:
+        out(e)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
