@@ -1,0 +1,132 @@
+#!/usr/bin/env python3
+"""check-history: refuse commits and tags that carry a machine's name or a private address.
+
+Usage: check-history [--git-dir DIR] [REV or RANGE or --all ...]      (default: HEAD, all of it)
+
+For the template's own repo, before anything is published. It refuses what is OURS to leak and nothing else:
+  - an address at our own domain other than info@built-simple.ai
+  - root@ anything, and any address at a machine (no dot, localhost, .local, .lan and the like, or a private IP)
+  - a private IP address anywhere in a message
+  - a commit by Built-Simple under any other identity (GitHub's own for a merge GitHub makes is fine)
+Author, committer, tagger, and everything in a message are looked at. Other people's addresses are their own: they are
+neither refused nor printed. Your own repo made from the template doesn't need this.
+"""
+import ipaddress
+import re
+import subprocess
+import sys
+
+OURS = ("Built-Simple", "info@built-simple.ai")
+DOMAIN = "built-simple.ai"
+GITHUB_OURS = re.compile(r"\A([0-9]+\+)?Built-Simple@users\.noreply\.github\.com\Z", re.I)
+MACHINE = (".local", ".lan", ".localdomain", ".localhost", ".internal", ".home", ".home.arpa", ".ts.net")
+ADDRESS = re.compile(r"([^\s<>\"'(),;:=@`]+)@(\[[^\]\s]+\]|[^\s<>\"'(),;:=@`]+)")
+IPV4 = re.compile(r"(?<![0-9.])(?:[0-9]{1,3}\.){3}[0-9]{1,3}(?![0-9]|\.[0-9])")
+BY = re.compile(r"^\s*[A-Za-z][A-Za-z-]*-by:\s*root\s*$", re.M | re.I)
+
+
+def private_ip(text):
+    try:
+        ip = ipaddress.ip_address(text)
+    except ValueError:
+        return False
+    return ip.is_private or ip.is_loopback or ip.is_link_local or ip in ipaddress.ip_network("100.64.0.0/10")
+
+
+def leak(mail):
+    """Why this address is ours to keep in, or None. Everyone else's is none of our business."""
+    local, _, host = mail.rpartition("@")
+    host = host.strip().strip("[]").rstrip(".").lower()
+    if host == DOMAIN or host.endswith("." + DOMAIN):
+        return None if mail == OURS[1] else "an address of ours that isn't the public one"
+    if local.strip().lower() == "root":
+        return "a root@ address"
+    if private_ip(host) or host == "localhost" or host.endswith(MACHINE):
+        return "a machine's address"
+    if host and "." not in host and ":" not in host:
+        return "a machine's address"
+    return None
+
+
+def person_problem(name, mail, made_by_github):
+    if not mail.strip() and name.strip().lower() in ("root", OURS[0].lower()):
+        return "no address"
+    if name.strip().lower() == OURS[0].lower() or mail.lower() == OURS[1]:
+        if (name, mail) == OURS or (made_by_github and name == OURS[0] and GITHUB_OURS.match(mail)):
+            return None
+        return leak(mail) or "Built-Simple under another identity"
+    return leak(mail) if mail.strip() else None
+
+
+def message_problems(text):
+    bad = []
+    for local, host in ADDRESS.findall(text):
+        host = host.rstrip(".!?*_")
+        # actions/checkout@v4 and tool@1.2 are versions, not addresses
+        if "/" in local or (re.match(r"v?[0-9]", host) and not private_ip(host)):
+            continue
+        why = leak(local + "@" + host)
+        if why:
+            bad.append(why + " in the message")
+    if any(private_ip(x) for x in IPV4.findall(text)):
+        bad.append("a private IP address in the message")
+    if BY.search(text):
+        bad.append("a -by: line that names root")
+    return bad
+
+
+def git(gitdir, *args):
+    p = subprocess.run(["git"] + (["--git-dir", gitdir] if gitdir else []) + list(args), stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if p.returncode != 0:
+        sys.stderr.write("git could not read that history: %s\n" % p.stderr.decode("utf-8", "replace").strip()[:200])
+        sys.exit(2)
+    return p.stdout.decode("utf-8", "replace")
+
+
+def check(gitdir, revs):
+    shas = git(gitdir, "rev-list", *revs).split()
+    bad = []
+    for sha in shas:
+        f = git(gitdir, "--no-replace-objects", "log", "-1", "--no-mailmap", "--no-show-signature", "--format=%an%x00%ae%x00%cn%x00%ce%x00%B", sha).split("\0", 4)
+        why = []
+        by_github = (f[2], f[3]) == ("GitHub", "noreply@github.com")
+        for what, p in (("author", person_problem(f[0], f[1], by_github)), ("committer", person_problem(f[2], f[3], False))):
+            if p:
+                why.append("%s: %s" % (what, p))
+        why += message_problems(f[4])
+        if why:
+            bad.append((sha, why))
+    for line in git(gitdir, "for-each-ref", "--format=%(objecttype)%00%(objectname)%00%(taggername)%00%(taggeremail:trim)", "refs/tags").split("\n"):
+        f = line.split("\0")
+        if f[0] == "tag":
+            p = person_problem(f[2], f[3], False)
+            why = ["tagger: " + p] if p else []
+            why += message_problems(git(gitdir, "cat-file", "tag", f[1]).split("\n\n", 1)[-1])
+            if why:
+                bad.append((f[1], why))
+    return shas, bad
+
+
+def main(argv):
+    gitdir = None
+    if argv[:1] in (["-h"], ["--help"]):
+        print(__doc__.strip())
+        return 0
+    if argv[:1] == ["--git-dir"] and len(argv) > 1:
+        gitdir, argv = argv[1], argv[2:]
+    for a in argv:
+        if a.startswith("-") and a != "--all":
+            sys.stderr.write("I don't know %s\n" % a)
+            return 2
+    shas, bad = check(gitdir, argv or ["HEAD"])
+    for sha, why in bad:
+        print("REFUSED %s: %s" % (sha[:12], "; ".join(why)))
+    if not shas:
+        print("REFUSED: no commits to check. An empty check is never a pass.")
+        return 1
+    print("%d commits checked, %d refused." % (len(shas), len(bad)))
+    return 1 if bad else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
