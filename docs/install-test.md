@@ -46,10 +46,14 @@ All required checks passed. (1 optional note(s) above.)
 
 (`Claude Code 9.9.9` is the stand-in's version, not a real release.)
 
+## The account question (2026-11-30)
+
+`install.sh` now shows the GitHub account and asks, at the person's own terminal, before it makes the repo. `tests/two_installs.sh` gives it a
+terminal and types the stand-in account's name: both installs pass. Still stand-ins only: no real GitHub account, no Mac.
+
 ## Unit tests
 
-`python3 -m unittest discover -s tests`: 60 tests (install.sh and the doctor against stubs, the workflow checks, and 24 macOS-portability checks that run on Linux: untested on a real Mac).
-Run on 2026-11-28, all pass.
+`python3 tools/run-tests` runs every suite and prints the counts. (Keep HOME and TMPDIR outside the checkout: the tests copy the whole folder.) They use stand-ins: untested on a real Mac and with a real GitHub account.
 
 ## Still to do before this page can say "tested"
 

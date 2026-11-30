@@ -89,7 +89,7 @@ class PosixModes(Base):
     def test_real_run_under_dash_matches_bash(self):
         os.symlink(shutil.which("dash"), os.path.join(self.core, "dash"))
         self.add_stub("gh", STUB_GH)
-        code, out = self.sh(["dash", INSTALL, "--dir", os.path.join(self.home, "x")])
+        code, out = self.sh_tty(["dash", INSTALL, "--dir", os.path.join(self.home, "x")])
         self.assertEqual(code, 0, out)
         self.assertTrue(os.path.isfile(os.path.join(self.home, "x", "CLAUDE.md")))
 
@@ -110,7 +110,7 @@ class PretendMac(Base):
         os.makedirs(self.extra)
 
     def install(self, *a):
-        return self.sh(["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os"), *a])
+        return self.sh_tty(["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os"), *a])
 
     def test_platform_line_says_macos(self):
         self.assertIn("Computer: macOS", self.install("--dry-run")[1])
