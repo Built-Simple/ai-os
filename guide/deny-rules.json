@@ -1,0 +1,34 @@
+{
+  "permissions": {
+    "deny": [
+      "Read(.env)",
+      "Read(.env.*)",
+      "Read(~/.ssh/**)",
+      "Read(~/.aws/**)",
+      "Read(~/.gnupg/**)",
+      "Read(~/.netrc)",
+      "Read(~/.git-credentials)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.config/Bitwarden CLI/**)",
+      "Edit(.claude/settings.json)",
+      "Bash(gh auth token *)",
+      "Bash(gh auth token)",
+      "Bash(gh repo edit *)",
+      "Bash(gh repo delete *)",
+      "Bash(git push --force *)",
+      "Bash(git push -f *)",
+      "Bash(bw get *)",
+      "Bash(bw list *)",
+      "Bash(bw export *)",
+      "Bash(bw unlock *)",
+      "Bash(sudo *)",
+      "PowerShell(gh auth token *)",
+      "PowerShell(gh repo edit *)",
+      "PowerShell(gh repo delete *)",
+      "PowerShell(git push --force *)",
+      "PowerShell(bw get *)",
+      "PowerShell(bw list *)",
+      "PowerShell(bw export *)"
+    ]
+  }
+}

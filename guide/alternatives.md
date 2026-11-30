@@ -1,4 +1,4 @@
-# Module 1: alternatives
+# Alternatives to the base three
 
 Every tool here can be swapped. "Free forever" means open source or self-hosted, so it cannot be taken away or
 repriced. "Swap-in" means a different product that does the same job. Effort is an estimate for one capable agent:
