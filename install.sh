@@ -7,7 +7,8 @@
 # by running aios-doctor.
 #
 # What it never does: ask for or store a password or token, run sudo, or pipe a
-# download into a shell. You sign in yourself, when it tells you to.
+# download into a shell. You sign in yourself, when it tells you to. Before it makes
+# your repo it shows which GitHub account is signed in and stops unless you say it's yours.
 #
 # Usage: bash install.sh [--dry-run] [--dir PATH] [--harness NAME] [--template OWNER/REPO]
 #   --dir PATH        where your repo lives (default: $HOME/my-ai-os). An existing
@@ -15,6 +16,10 @@
 #   --harness NAME    claude (default), codex, gemini, opencode, goose or none
 #   --template X      the template to copy (default: Built-Simple/ai-os)
 #   --dry-run         change nothing; say what would happen
+
+# gh talks to whatever GH_HOST names (a company GitHub, say). Everything here is about github.com.
+GH_HOST=github.com; export GH_HOST
+SIGNED=0
 
 DRY=0
 DIR="${HOME:-.}/my-ai-os"
@@ -32,7 +37,7 @@ while [ $# -gt 0 ]; do
     --dir) shift; DIR="${1:-}" ;;
     --harness) shift; HARNESS="${1:-}" ;;
     --template) shift; TEMPLATE="${1:-}" ;;
-    -h|--help) sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+    -h|--help) sed -n -e 1d -e '/^#/!q' -e 's/^# \{0,1\}//p' "$0"; exit 0 ;;
     *) say "Unknown option: $1 (try --help)"; exit 2 ;;
   esac
   shift
@@ -81,6 +86,84 @@ if [ -n "${AIOS_EXTRA_PATH+set}" ] || [ "$OS" = Darwin ]; then
   [ -n "$ADDED" ] && say "Also looking in:$ADDED (not on your PATH yet; see ~/.zprofile notes at the end)"
 fi
 
+# Show which GitHub account this is and ask, at the person's own terminal. Only the account's name typed back is
+# a yes. No terminal (an agent or a script ran this), anything else, or an odd answer from GitHub: stop.
+# It stops mistakes: an agent running as the same user could open a terminal of its own and answer.
+# Sets GH_OWNER. Anything typed or pasted before the question is thrown away.
+# gh uses a token in the environment before any sign-in, so signing out and in changes nothing. Names only, never a value.
+token_note() {
+  for _n in GH_TOKEN GITHUB_TOKEN; do
+    case "$_n" in GH_TOKEN) _t="${GH_TOKEN:+set}" ;; *) _t="${GITHUB_TOKEN:+set}" ;; esac
+    [ -n "$_t" ] && need "$_n is set in this terminal, and GitHub's tool uses it before any sign-in. Run  unset $_n  first, then this script again"
+  done
+  return 0
+}
+account_now() { gh api user --jq '[.id, .login] | @tsv' 2>/dev/null | head -n 2; }
+confirm_account() {
+  _acct="$(account_now)"
+  _id="${_acct%%	*}"; GH_OWNER="${_acct#*	}"
+  case "$_id" in ''|*[!0-9]*) GH_OWNER="" ;; esac
+  case "$GH_OWNER" in ''|[-_]*|*[!A-Za-z0-9_-]*)
+    if [ "$DRY" = 1 ]; then
+      GH_OWNER=""
+      if [ "$SIGNED" = 1 ]; then say "   (account unknown: a real run would stop before making anything)"
+      else say "   (not signed in: account unknown. A real run asks whose account it is before making anything)"; fi
+      return 0
+    fi
+    say "   GitHub didn't say clearly which account is signed in. Nothing was made."
+    need "check it yourself:  gh auth status --hostname github.com   then run this script again"; token_note; return 1 ;;
+  esac
+  say "   GitHub account signed in on this computer: $GH_OWNER"
+  if [ "$DRY" = 1 ]; then
+    say "   (dry run: a real run would ask you to type that name before making anything)"; return 0
+  fi
+  if ! ( : </dev/tty ) 2>/dev/null; then    # in a subshell: in dash a failed redirection on ":" would end this script
+    say "   STOPPED. There is no terminal to ask you on, and nobody else can answer this. Nothing was made."
+    need "open a terminal yourself and run:  bash install.sh"; return 1
+  fi
+  _old="$(stty -g </dev/tty 2>/dev/null)"
+  if [ -z "$_old" ] || ! dd if=/dev/null bs=1 count=0 2>/dev/null || ! [ "$(printf x | wc -c 2>/dev/null)" -eq 1 ] 2>/dev/null; then
+    say "   STOPPED. I can't clear this terminal before asking (stty, dd or wc isn't working), so an answer could be an old one. Nothing was made."
+    need "run this in an ordinary terminal window"; return 1
+  else
+    # From here until it's put back the terminal shows nothing typed, so a Ctrl-C must put it back too.
+    trap 'stty "$_old" </dev/tty 2>/dev/null; exit 130' INT TERM HUP
+    # "time 1": a read waits a tenth of a second, so it's over when nothing has come for that long.
+    stty -icanon -echo min 0 time 1 </dev/tty 2>/dev/null
+    # Count bytes: $(...) drops newlines, so a chunk of nothing but Enter would look like the end.
+    _left=64
+    while [ "$(dd bs=4096 count=1 </dev/tty 2>/dev/null | wc -c)" -gt 0 ]; do
+      _left=$((_left - 1))
+      [ "$_left" -gt 0 ] || break
+    done
+    stty "$_old" </dev/tty 2>/dev/null
+    trap - INT TERM HUP
+    if [ "$_left" -le 0 ]; then
+      say; say "   STOPPED. Something keeps typing into this terminal, so I can't tell whose answer it would be. Nothing was made."
+      need "run this again in a terminal where nothing else types"; return 1
+    fi
+  fi
+  printf '   GitHub account signed in here: %s\n' "$GH_OWNER" >/dev/tty
+  printf '   Is that YOURS, and where your repo should go? Type the account name to say yes; anything else stops: ' >/dev/tty
+  _ans=""
+  IFS= read -r _ans </dev/tty || _ans=""
+  if [ "$_ans" = "$GH_OWNER" ]; then
+    _again="$(account_now)"
+    [ "$_again" = "$_acct" ] && return 0
+    say
+    if [ -z "$_again" ]; then
+      say "   STOPPED. You said it's yours, but GitHub didn't answer when I looked again. Nothing was made."
+      need "check that this computer is online, then run this script again"; return 1
+    fi
+    say "   A different account is signed in now than the one you said is yours."
+  fi
+  say; say "   STOPPED. Nothing was made or changed with that account."
+  need "not your account? Sign out:  gh auth logout --hostname github.com   then in:  gh auth login --hostname github.com --web"
+  need "your browser may be signed in to GitHub as someone else: read the name on GitHub's page BEFORE you approve"
+  token_note
+  return 1
+}
+
 STOP=0   # set to 1 when the person must do something before we can go on
 
 # ---- 1. git and gh ---------------------------------------------------------
@@ -110,11 +193,12 @@ fi
 
 # ---- 2. GitHub sign-in -----------------------------------------------------
 step "2. GitHub sign-in"
-if gh auth status >/dev/null 2>&1; then
-  say "   GitHub: signed in"
+if gh auth status --hostname github.com >/dev/null 2>&1; then
+  SIGNED=1; say "   GitHub: signed in"
 else
   say "   GitHub: not signed in"
-  need "run this yourself:  gh auth login   (it opens your browser; this script never sees your password or token)"
+  need "run this yourself:  gh auth login --hostname github.com --web   (it opens your browser; this script never sees your password or token)"
+  token_note
   if [ "$DRY" = 1 ]; then
     say "   (dry run: a real run would stop here until you have signed in)"
   else
@@ -133,13 +217,14 @@ elif [ -d "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   need "pick another folder with --dir, or move that one aside"
   exit 1
 else
+  confirm_account || exit 1
   say "   Will create a private repo named '$NAME' from the template $TEMPLATE, in $DIR"
   if [ "$DRY" = 1 ]; then
-    say "   would run: (cd $PARENT && gh repo create $NAME --private --template $TEMPLATE --clone)"
+    say "   would run: (cd $PARENT && gh repo create ${GH_OWNER:+$GH_OWNER/}$NAME --private --template $TEMPLATE --clone)"
   else
     mkdir -p "$PARENT" || { say "   Could not create $PARENT"; exit 1; }
     [ -d "$DIR" ] && rmdir "$DIR" 2>/dev/null   # empty folder: let gh clone into it
-    if ! (cd "$PARENT" && gh repo create "$NAME" --private --template "$TEMPLATE" --clone); then
+    if ! (cd "$PARENT" && gh repo create "$GH_OWNER/$NAME" --private --template "$TEMPLATE" --clone); then
       say "   gh could not create the repo."
       need "if a repo called '$NAME' already exists on your GitHub, run:  gh repo clone <your-user>/$NAME $DIR   then run this script again"
       exit 1

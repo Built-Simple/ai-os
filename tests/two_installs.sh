@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/aios-two-installs.XXXXXX")"
 CORE="$WORK/core"; STUBS="$WORK/stubs"; GITBIN="$WORK/gitbin"
 mkdir -p "$CORE" "$STUBS" "$GITBIN"
-for t in bash sh env python3 uname dirname basename ls mkdir rmdir cp cat grep sed head cut rm true mv tr; do
+for t in bash sh env python3 uname dirname basename ls mkdir rmdir cp cat grep sed head cut rm true mv tr stty dd wc; do
   p="$(command -v "$t")" && ln -s "$p" "$CORE/$t"
 done
 ln -s "$(command -v git)" "$GITBIN/git"
@@ -16,7 +16,7 @@ printf '#!/usr/bin/env bash\necho "claude 9.9.9 (stub)"\n' > "$STUBS/claude"
 chmod +x "$STUBS/gh" "$STUBS/claude"
 UP="$WORK/upstream"; git init -q "$UP" && git -C "$UP" symbolic-ref HEAD refs/heads/main
 git -C "$UP" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m r && git -C "$UP" tag v0.1.0
-FAIL=0
+FAIL=0; PY="$(command -v python3)"
 for N in 1 2; do
   echo; echo "################ INSTALL $N (fresh HOME) ################"
   H="$WORK/home$N"; mkdir -p "$H"
@@ -24,10 +24,33 @@ for N in 1 2; do
   run() { env -i PATH="$STUBS:$GITBIN:$CORE" HOME="$H" STUB_LOG="$WORK/calls$N.log" STUB_TEMPLATE="$ROOT" \
       STUB_REMOTE="$WORK/remote$N.git" AIOS_UPSTREAM="$UP" AIOS_EXTRA_PATH= GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
       GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test "$@"; }
+  # the account question needs a terminal: give it one, and type the stub account's name when it asks
+  asked() { run "$PY" - "$@" <<'EOF'
+import os, pty, select, sys, time
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp(sys.argv[1], sys.argv[1:])
+buf, done, end = b"", False, time.time() + 90
+while time.time() < end:
+    if select.select([fd], [], [], 0.5)[0]:
+        try:
+            c = os.read(fd, 65536)
+        except OSError:
+            break
+        if not c:
+            break
+        os.write(1, c.replace(b"\r\n", b"\n"))
+        buf += c
+        if not done and buf.endswith(b"anything else stops: "):
+            done = True
+            os.write(fd, b"pat\n")
+sys.exit(os.WEXITSTATUS(os.waitpid(pid, 0)[1]))
+EOF
+  }
   : > "$WORK/calls$N.log"
   echo "--- a) install.sh --dry-run"; run bash "$ROOT/install.sh" --dry-run --dir "$H/my-ai-os"; c=$?; echo "[exit $c]"; [ $c = 0 ] || FAIL=1
   [ -e "$H/my-ai-os" ] && { echo "FAIL: dry run created the folder"; FAIL=1; }
-  echo "--- b) install.sh (real run, stub gh)"; run bash "$ROOT/install.sh" --dir "$H/my-ai-os"; c=$?; echo "[exit $c]"; [ $c = 0 ] || FAIL=1
+  echo "--- b) install.sh (real run, stub gh)"; asked bash "$ROOT/install.sh" --dir "$H/my-ai-os"; c=$?; echo "[exit $c]"; [ $c = 0 ] || FAIL=1
   echo "--- c) install.sh again (must be safe)"; run bash "$ROOT/install.sh" --dir "$H/my-ai-os" | sed -n '/== 3/,/== 5/p'; 
   echo "--- d) fill in the rules (what the person's agent does), push, then aios-doctor"
   ( cd "$H/my-ai-os" && for f in CLAUDE.md AGENTS.md; do printf '# Rules\nFilled in (test data).\n' > "$f"; done \

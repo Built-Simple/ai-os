@@ -1,10 +1,17 @@
 #!/usr/bin/env bash
 # stub gh: logs every call, never touches the network
 echo "gh $*" >> "$STUB_LOG"
+# a company GitHub that is signed in too: GH_HOST decides which one gh talks to
+if [ -n "$GH_HOST" ] && [ "$GH_HOST" != github.com ]; then
+  echo "WRONG HOST $GH_HOST: gh $*" >> "$STUB_LOG"
+  [ "$1 $2" = "api user" ] && printf '999\tcompany-me\n' && exit 0
+fi
 case "$1 $2" in
+  "api user") [ "${STUB_GH_AUTH:-1}" = 1 ] || exit 4
+    if [ -n "$STUB_GH_USER_FILE" ]; then cat "$STUB_GH_USER_FILE"; else printf '42\tpat\n'; fi; exit 0 ;;
   "auth status") [ "${STUB_GH_AUTH:-1}" = 1 ]; exit $? ;;
   "repo create")
-    name="$3"
+    name="${3##*/}"
     mkdir -p "$name" && cp -R "$STUB_TEMPLATE/." "$name/" && rm -rf "$name/.git"
     (cd "$name" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A \
       && git -c user.name=t -c user.email=t@example.test commit -q -m init \

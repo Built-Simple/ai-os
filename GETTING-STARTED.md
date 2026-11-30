@@ -43,8 +43,9 @@ bash install.sh
 
 It checks for `git` and the GitHub CLI and tells you exactly how to install them if they are missing. It makes your
 private repo from the template, copies the rules templates into place, prints your AI harness's own install command for
-you to run, and finishes by running `aios-doctor`. It never asks for a password or token. When it needs you to sign in
-(`gh auth login`, your harness), it stops and tells you the command; you run it and run the installer again.
+you to run, and finishes by running `aios-doctor`. It never asks for a password or token. Before it makes
+your repo it shows which GitHub account is signed in and stops unless you type that name yourself. When it needs you to sign in
+(`gh auth login --hostname github.com --web`, your harness), it stops and tells you the command; you run it and run the installer again.
 
 ## What "done" looks like
 

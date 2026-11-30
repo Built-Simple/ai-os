@@ -2,18 +2,26 @@
 
 No network, no real sign-in, no real GitHub. Run: tools/run-tests
 """
+import fcntl
 import os
+import pty
+import re
+import select
 import shutil
 import stat
 import subprocess
+import signal
 import tempfile
+import termios
+import threading
+import time
 import unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTALL = os.path.join(ROOT, "install.sh")
 DOCTOR = os.path.join(ROOT, "tools", "aios-doctor")
 CORE_TOOLS = ["bash", "sh", "env", "python3", "uname", "dirname", "basename", "ls", "mkdir",
-              "rmdir", "cp", "cat", "grep", "sed", "head", "cut", "rm", "true", "mv", "tr"]
+              "rmdir", "cp", "cat", "grep", "sed", "head", "cut", "rm", "true", "mv", "tr", "stty", "dd", "wc"]
 DUMMY_SECRET = "dummy-secret-value-do-not-print-123"
 
 STUB_VERSIONED = '#!/usr/bin/env bash\necho "%s 9.9.9 (stub)"\n'
@@ -83,13 +91,378 @@ class Base(unittest.TestCase):
 
     def sh(self, args, cwd=None):
         p = subprocess.run(args, cwd=cwd or self.tmp, env=self.env(), capture_output=True,
-                           text=True, stdin=subprocess.DEVNULL, timeout=120)
+                           text=True, stdin=subprocess.DEVNULL, timeout=120, start_new_session=True)
         return p.returncode, p.stdout + p.stderr
+
+    def sh_tty(self, args, answer="pat", first=b"", before=None, redirect=None):
+        """Run with a terminal of its own, and answer the account question the way a person would."""
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.tmp)
+            if redirect:
+                f = os.open(redirect, os.O_WRONLY | os.O_CREAT, 0o600)
+                os.dup2(f, 1)
+                os.dup2(f, 2)
+            os.execvpe(shutil.which(args[0]), args, self.env())
+        if first:
+            os.set_blocking(fd, False)
+            try:
+                while first:
+                    first = first[os.write(fd, first):]
+            except BlockingIOError:
+                pass
+            os.set_blocking(fd, True)
+        buf, asked, end = b"", False, time.time() + 60
+        while time.time() < end:
+            if not select.select([fd], [], [], 0.5)[0]:
+                continue
+            try:
+                c = os.read(fd, 65536)
+            except OSError:
+                break
+            if not c:
+                break
+            buf += c
+            if not asked and buf.endswith(b"anything else stops: "):
+                asked = True
+                if before:
+                    before()
+                os.write(fd, b"\x04" if answer is None else answer.encode() + b"\n")
+        _, st = os.waitpid(pid, 0)
+        os.close(fd)
+        self.asked = asked
+        return os.WEXITSTATUS(st), buf.decode("utf-8", "replace").replace("\r\n", "\n")
 
 
 class InstallTests(Base):
     def install(self, *extra):
-        return self.sh(["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os"), *extra])
+        return self.sh_tty(["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os"), *extra])
+
+    # ---- whose account is it? asked before anything is made
+    def stopped(self, code, out):
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("repo create", self.calls())
+        self.assertFalse(os.path.exists(os.path.join(self.home, "my-ai-os")), out)
+
+    def user(self, text):
+        p = os.path.join(self.tmp, "who")
+        with open(p, "w") as fh:
+            fh.write(text)
+        self.env_extra["STUB_GH_USER_FILE"] = p
+
+    ARGS = property(lambda self: ["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os")])
+
+    def test_account_is_shown_and_only_its_exact_name_is_a_yes(self):
+        self.add_stub("gh", STUB_GH)
+        for bad in ("", "y", "yes", "PAT", " pat", "pat ", "patx", "other", None):
+            code, out = self.sh_tty(self.ARGS, bad)
+            self.assertTrue(self.asked)
+            self.assertIn("signed in on this computer: pat", out)
+            self.assertIn("STOPPED", out)
+            self.assertIn("gh auth logout", out)
+            self.stopped(code, out)
+        code, out = self.sh_tty(self.ARGS, "pat")
+        self.assertEqual(code, 0, out)
+        self.assertIn("gh repo create pat/my-ai-os --private", self.calls())
+
+    def test_account_no_terminal_stops_even_with_the_name_on_stdin(self):
+        self.add_stub("gh", STUB_GH)
+        for how in (["bash"], ["bash", "--posix"], ["dash"], ["sh"]):
+            exe = shutil.which(how[0])
+            if not exe:
+                continue
+            p = subprocess.run([exe] + how[1:] + self.ARGS[1:], cwd=self.tmp, env=self.env(), input="pat\npat\n", capture_output=True, text=True, start_new_session=True)
+            self.assertIn("STOPPED. There is no terminal", p.stdout, how)
+            self.assertIn("open a terminal yourself", p.stdout, how)
+            self.stopped(p.returncode, p.stdout)
+
+    def flood(self, shell, size, unit=b"pat\n", answer=b"\n", sig=None):
+        """Type `size` bytes as fast as they are taken, from before the question on. Returns (code or -signal, output, asked,
+        was the terminal raw at some point, is it back as it was)."""
+        fd, slave = pty.openpty()          # we keep the terminal open ourselves, to see how it is left
+        pid = os.fork()
+        if pid == 0:
+            os.setsid()
+            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
+            for n in (0, 1, 2):
+                os.dup2(slave, n)
+            os.chdir(self.tmp)
+            os.execve(shutil.which(shell), [shell] + self.ARGS[1:], self.env())
+        flags = lambda: termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ICANON)
+        was, stop = flags(), threading.Event()
+
+        def typing():
+            left = b"\n\n\n" + unit * ((size or 0) // len(unit))
+            while left and not stop.is_set():
+                if select.select([], [fd], [], 0.05)[1]:
+                    try:
+                        left = left[os.write(fd, left[:1024]):] or (unit * 1024 if size is None else b"")     # None: never stops
+                    except OSError:
+                        return
+        th = threading.Thread(target=typing, daemon=True)
+        th.start()
+        buf, asked, raw, sent, status, end = b"", False, False, False, None, time.time() + 25
+        while time.time() < end:
+            if flags() != was:
+                raw = True
+                if sig and not sent:
+                    sent = True
+                    os.write(fd, b"\x03") if sig == "Ctrl-C" else os.kill(pid, sig)
+            if select.select([fd], [], [], 0.005)[0]:
+                try:
+                    buf += os.read(fd, 65536)
+                except OSError:
+                    pass
+            if not asked and buf.rstrip(b" ").endswith(b"anything else stops:"):
+                asked = True
+                os.write(fd, answer)
+            p, st = os.waitpid(pid, os.WNOHANG)
+            if p:
+                status = os.WEXITSTATUS(st) if os.WIFEXITED(st) else -os.WTERMSIG(st)
+                break
+        else:
+            os.kill(pid, signal.SIGKILL)
+            os.waitpid(pid, 0)
+        stop.set()
+        th.join(2)
+        while select.select([fd], [], [], 0.05)[0]:
+            try:
+                c = os.read(fd, 65536)
+            except OSError:
+                break
+            if not c:
+                break
+            buf += c
+        back = flags() == was
+        os.close(slave)
+        os.close(fd)
+        return status, buf.decode("utf-8", "replace").replace("\r\n", "\n"), asked, raw, back
+
+    SHELLS = [s for s in ("bash", "dash") if shutil.which(s)]
+
+    def test_account_more_typed_than_one_read_takes_is_still_thrown_away(self):
+        self.add_stub("gh", STUB_GH)
+        for shell in self.SHELLS:
+            code, out, asked, raw, back = self.flood(shell, 40000)
+            self.assertTrue(asked and raw and back, (shell, code, asked, raw, back, out[-300:]))
+            self.assertIn("STOPPED", out)
+            self.stopped(code, out)
+
+    def test_account_input_that_does_not_stop_is_never_a_yes(self):
+        self.add_stub("gh", STUB_GH)
+        for shell in self.SHELLS:
+            for size in (300000, None):
+                code, out, asked, raw, back = self.flood(shell, size, answer=b"pat\n")
+                self.assertIsNotNone(code, "still reading after 25 s")
+                self.assertFalse(asked, (shell, size))
+                self.assertTrue(raw and back, (shell, raw, back))
+                self.assertIn("STOPPED. Something keeps typing", out)
+                self.stopped(code, out)
+
+    def test_account_a_signal_while_it_clears_puts_the_terminal_back(self):
+        self.add_stub("gh", STUB_GH)
+        for shell in self.SHELLS:
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, "Ctrl-C"):
+                for size in (0, 100000):
+                    code, out, asked, raw, back = self.flood(shell, size, sig=sig)
+                    self.assertTrue(raw, (shell, sig, size))
+                    self.assertTrue(back, (shell, sig, size))
+                    self.assertFalse(asked, (shell, sig, size))
+                    self.assertNotEqual(code, 0, (shell, sig, size))
+                    self.assertIsNotNone(code, (shell, sig, size))
+                    self.assertNotIn("repo create", self.calls())
+
+    def test_account_the_signal_handling_is_taken_off_again(self):
+        # after the question a Ctrl-C is the shell's own again: it ends the script and not with our handler's code
+        self.add_stub("gh", STUB_GH)
+        pid, fd = pty.fork()
+        if pid == 0:
+            os.chdir(self.tmp)
+            os.execve(shutil.which("bash"), self.ARGS, self.env())
+        buf, end = b"", time.time() + 30
+        while time.time() < end and not buf.endswith(b"anything else stops: "):
+            if select.select([fd], [], [], 0.2)[0]:
+                buf += os.read(fd, 4096)
+        os.kill(pid, signal.SIGTERM)
+        for _ in range(100):
+            p, st = os.waitpid(pid, os.WNOHANG)
+            if p:
+                break
+            time.sleep(0.05)
+        os.close(fd)
+        self.assertTrue(p and os.WIFSIGNALED(st) and os.WTERMSIG(st) == signal.SIGTERM, st if p else "still running")
+        self.assertNotIn("repo create", self.calls())
+
+    def test_help_shows_the_whole_header_and_nothing_after_it(self):
+        for shell in self.SHELLS:
+            code, out = self.sh([shutil.which(shell), INSTALL, "--help"])
+            self.assertEqual(code, 0)
+            with open(INSTALL) as fh:
+                want = []
+                for line in fh.read().split("\n")[1:]:
+                    if not line.startswith("#"):
+                        break
+                    want.append(re.sub("^# ?", "", line))
+            self.assertEqual(out.rstrip("\n").split("\n"), want)
+            self.assertIn("--dry-run         change nothing; say what would happen", out)
+            self.assertNotIn("GH_HOST", out)
+
+    def test_account_without_the_tools_to_clear_the_terminal_it_does_not_ask(self):
+        self.add_stub("gh", STUB_GH)
+        for tool in ("stty", "dd", "wc"):
+            for shell in self.SHELLS:
+                os.rename(os.path.join(self.core, tool), os.path.join(self.tmp, tool))
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], "pat", first=b"pat\npat\n")
+                os.rename(os.path.join(self.tmp, tool), os.path.join(self.core, tool))
+                self.assertFalse(self.asked, (tool, shell))
+                self.assertIn("STOPPED. I can't clear", out, (tool, shell))
+                self.stopped(code, out)
+
+    def test_account_a_name_piped_in_is_not_the_person(self):
+        self.add_stub("gh", STUB_GH)
+        code, out = self.sh_tty(["bash", "-c", 'printf "pat\\npat\\n" | bash "$@"', "x"] + self.ARGS[1:], "")
+        self.assertTrue(self.asked)
+        self.stopped(code, out)
+
+    def test_account_typed_or_pasted_before_the_question_does_not_count(self):
+        self.add_stub("gh", STUB_GH)
+        for first in (b"pat\npat\npat\n", b"\n" * 4095 + b"pat\n", b"\n" * 600 + b"pat\n" * 600, b"\n", b"x" * 4000 + b"\npat\n"):
+            for shell in ("bash", "dash"):
+                if not shutil.which(shell):
+                    continue
+                self.user("42\tpat\n")
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], "", first=first)
+                self.assertTrue(self.asked, (shell, first[:6], out))
+                self.assertIn("STOPPED", out)
+                self.stopped(code, out)
+
+    def test_account_question_is_seen_when_output_is_redirected(self):
+        self.add_stub("gh", STUB_GH)
+        code, out = self.sh_tty(self.ARGS, "", redirect=os.path.join(self.tmp, "out.txt"))
+        self.assertIn("GitHub account signed in here: pat", out)
+        self.stopped(code, out)
+
+    def test_account_that_changes_while_it_asks_is_not_a_yes(self):
+        self.add_stub("gh", STUB_GH)
+        for then in ("43\tpat\n", "42\tother\n", ""):
+            self.user("42\tpat\n")
+            code, out = self.sh_tty(self.ARGS, "pat", before=lambda: self.user(then))
+            self.stopped(code, out)
+            self.assertTrue(self.asked)
+            self.assertIn("A different account is signed in now" if then else "didn't answer when I looked again", out)
+            self.assertEqual("not your account?" in out, bool(then), out)
+
+    def test_account_odd_answers_stop_without_asking(self):
+        self.add_stub("gh", STUB_GH)
+        for bad in ("", "pat\n", "42\t\n", "x\tpat\n", "42\tpa t\n", "42\t-rf\n", "42\tpat\n43\teve\n", "42\tpat;id\n", "\tpat\n"):
+            self.user(bad)
+            code, out = self.sh_tty(self.ARGS, "pat")
+            self.assertFalse(self.asked, repr(bad))
+            self.stopped(code, out)
+
+    def test_account_enterprise_names_with_an_underscore_work(self):
+        self.add_stub("gh", STUB_GH)
+        self.user("7\tname_company\n")
+        self.assertEqual(self.sh_tty(self.ARGS, "name_company")[0], 0)
+        self.assertIn("gh repo create name_company/my-ai-os --private", self.calls())
+
+    def test_account_is_not_asked_again_when_the_repo_is_already_there(self):
+        self.add_stub("gh", STUB_GH)
+        self.assertEqual(self.sh_tty(self.ARGS, "pat")[0], 0)
+        code, out = self.sh(self.ARGS)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("anything else stops", out)
+
+    def test_account_dry_run_shows_it_and_does_not_ask(self):
+        self.add_stub("gh", STUB_GH)
+        code, out = self.sh_tty(self.ARGS + ["--dry-run"], "pat")
+        self.assertEqual((code, self.asked), (0, False), out)
+        self.assertIn("signed in on this computer: pat", out)
+
+    def test_account_a_company_github_in_gh_host_is_never_the_one_asked_about(self):
+        self.add_stub("gh", STUB_GH)
+        self.env_extra["GH_HOST"] = "ghe.company.test"
+        code, out = self.sh_tty(self.ARGS, "pat")
+        self.assertEqual(code, 0, out)
+        self.assertIn("signed in on this computer: pat", out)
+        self.assertNotIn("company-me", out)
+        self.assertNotIn("WRONG HOST", self.calls())
+        self.assertIn("gh repo create pat/my-ai-os --private", self.calls())
+
+    def test_account_every_sign_in_command_we_print_names_github(self):
+        # it's typed in the person's own shell, where GH_HOST may name another GitHub
+        self.add_stub("gh", STUB_GH)
+        outs = [self.sh_tty(self.ARGS, "no")[1]]
+        self.env_extra["STUB_GH_AUTH"] = "0"
+        outs += [self.sh_tty(self.ARGS)[1], self.sh(self.ARGS + ["--dry-run"])[1]]
+        for out in outs:
+            found = re.findall(r"gh auth log(?:in|out)[^\n]*", out)
+            self.assertTrue(found, out)
+            for f in re.split(r"(?=gh auth log)", "".join(found)):
+                if f:
+                    self.assertTrue(f.startswith(("gh auth login --hostname github.com", "gh auth logout --hostname github.com")), f)
+
+    def test_account_a_token_in_the_environment_is_named_and_never_shown(self):
+        self.add_stub("gh", STUB_GH)
+        for names in (("GH_TOKEN",), ("GITHUB_TOKEN",), ("GH_TOKEN", "GITHUB_TOKEN"), ()):
+            self.env_extra.update({n: (DUMMY_SECRET if n in names else None) for n in ("GH_TOKEN", "GITHUB_TOKEN")})
+            for say, who in (("no", "42\tpat\n"), ("pat", "x\n")):
+                self.user(who)
+                code, out = self.sh_tty(self.ARGS, say)
+                self.stopped(code, out)
+                self.assertNotIn(DUMMY_SECRET, out)
+                for n in ("GH_TOKEN", "GITHUB_TOKEN"):
+                    self.assertEqual(n + " is set" in out, n in names, (names, out))
+                self.assertEqual("unset" in out, bool(names), out)
+        # a bad token makes gh say "not signed in" (seen with the real gh 2.86.0): named there too
+        self.env_extra["STUB_GH_AUTH"] = "0"
+        for dry in ([], ["--dry-run"]):
+            self.env_extra.update({"GH_TOKEN": DUMMY_SECRET, "GITHUB_TOKEN": None})
+            out = self.sh(self.ARGS + dry)[1]
+            self.assertIn("GH_TOKEN is set", out)
+            self.assertNotIn(DUMMY_SECRET, out)
+            self.env_extra["GH_TOKEN"] = None
+            self.assertNotIn("is set", self.sh(self.ARGS + dry)[1])
+        self.env_extra["STUB_GH_AUTH"] = "1"
+        self.env_extra.update({"GH_TOKEN": "", "GITHUB_TOKEN": ""})      # gh ignores an empty one
+        self.user("42\tpat\n")
+        self.assertNotIn("is set", self.sh_tty(self.ARGS, "no")[1])
+
+    def test_account_dry_run_signed_out_shows_the_whole_preview(self):
+        self.add_stub("gh", STUB_GH)
+        self.env_extra["STUB_GH_AUTH"] = "0"
+        for run in (lambda: self.sh(self.ARGS + ["--dry-run"]), lambda: self.sh_tty(self.ARGS + ["--dry-run"])):
+            code, out = run()
+            self.assertEqual(code, 0, out)
+            self.assertIn("not signed in: account unknown", out)
+            self.assertNotIn("a real run would stop before", out)
+            for part in ("would run: (cd", "gh repo create my-ai-os --private", "4. Rules files", "would copy templates/CLAUDE.md", "5. Your AI harness", "6. Health check", "== Next"):
+                self.assertIn(part, out)
+            self.assertNotIn("repo create", self.calls())
+            self.assertFalse(os.path.exists(os.path.join(self.home, "my-ai-os")))
+
+    def test_account_dry_run_signed_in_but_no_account_does_not_say_signed_out(self):
+        self.add_stub("gh", STUB_GH)
+        for odd in ("", "x\n", "42\t-rf\n"):
+            self.user(odd)
+            code, out = self.sh(self.ARGS + ["--dry-run"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("GitHub: signed in", out)
+            self.assertIn("account unknown: a real run would stop before making anything", out)
+            self.assertNotIn("not signed in", out)
+            self.assertIn("6. Health check", out)
+
+    def test_account_an_error_from_github_is_not_an_account(self):
+        self.add_stub("gh", STUB_GH.replace('"api user")', '"api user") echo \'{"message":"Bad credentials","status":"401"}\'; exit 1 ;;\n  "api user-x")'))
+        code, out = self.sh_tty(self.ARGS, "pat")
+        self.assertFalse(self.asked)
+        self.assertNotIn("Bad credentials", out)
+        self.stopped(code, out)
+
+    def test_account_terminal_is_put_back_as_it_was(self):
+        self.add_stub("gh", STUB_GH)
+        code, out = self.sh_tty(["bash", "-c", 'a=$(stty -g); bash "$@"; b=$(stty -g); [ "$a" = "$b" ] && echo TTY-SAME', "x"] + self.ARGS[1:], "pat")
+        self.assertIn("TTY-SAME", out)
 
     def test_missing_git_stops_with_instructions(self):
         self.have_git = False
@@ -136,7 +509,7 @@ class InstallTests(Base):
         code, out = self.install()
         self.assertEqual(code, 0, out)
         d = os.path.join(self.home, "my-ai-os")
-        self.assertIn("gh repo create my-ai-os --private --template Built-Simple/ai-os --clone", self.calls())
+        self.assertIn("gh repo create pat/my-ai-os --private --template Built-Simple/ai-os --clone", self.calls())
         self.assertTrue(os.path.isfile(os.path.join(d, "CLAUDE.md")))
         self.assertTrue(os.path.isfile(os.path.join(d, "AGENTS.md")))
         self.assertIn("aios-doctor: checking my-ai-os", out)
