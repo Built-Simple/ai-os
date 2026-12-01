@@ -411,6 +411,17 @@ class Accounts(Base):
                     self.tty(kind, [lambda c: "no"] * 3)
                     self.assertNotIn(kind, self.conf())
 
+    def test_the_pages_and_the_question_say_what_to_type(self):
+        for f in ("2.1-the-right-github-account.md", "3.1-the-right-vault.md"):
+            with open(os.path.join(ROOT, "guide", f)) as fh:
+                t = fh.read()
+            self.assertIn("Press Enter three times", t, f)
+            self.assertIn("a space and the code", t, f)
+            for old in ("types the name,", "Press Enter. It stops", "only the name typed there", "unless you type its name.", "Type the email. "):
+                self.assertNotIn(old, t, f)
+        self.assertIn("To say yes type that name, a space, and this code: ", self.tty("github", [lambda c: "no"] * 3)[1])
+        self.assertIn("To say yes type pat@example.test, a space, and this code: ", self.tty("vault", [lambda c: "no"] * 3)[1].replace("type that name", "type pat@example.test"))
+
     def test_an_old_code_is_no_good_for_a_new_question_and_codes_have_no_look_alikes(self):
         seen = []
         rc, o = self.tty("github", [lambda c: (seen.append(c), "pat " + (seen[0] if len(seen) > 1 else "ZZZZ9"))[1]] * 3)

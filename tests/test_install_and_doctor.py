@@ -62,6 +62,8 @@ class Base(unittest.TestCase):
         os.symlink(shutil.which("git"), os.path.join(self.git_dir, "git"))
         self.have_git = True
         self.env_extra = {}
+        self.gitconfig = os.path.join(self.tmp, "gitconfig")
+        self.identity("[user]\n\tname = t\n\temail = t@example.test\n")
 
     def path(self):
         parts = [self.stubs, self.core]
@@ -72,7 +74,7 @@ class Base(unittest.TestCase):
     def env(self):
         e = {"PATH": self.path(), "HOME": self.home, "STUB_LOG": self.log,
              "STUB_TEMPLATE": ROOT, "STUB_REMOTE": self.remote,
-             "GH_TOKEN": DUMMY_SECRET, "GIT_CONFIG_GLOBAL": os.devnull,
+             "GH_TOKEN": DUMMY_SECRET, "GIT_CONFIG_GLOBAL": self.gitconfig,
              "GIT_CONFIG_SYSTEM": os.devnull,
              "AIOS_EXTRA_PATH": ""}   # a real Mac's Homebrew must not leak into the tests
         e.update(self.env_extra)
@@ -80,6 +82,10 @@ class Base(unittest.TestCase):
 
     def add_stub(self, name, text=None):
         write_exe(os.path.join(self.stubs, name), text or STUB_VERSIONED % name)
+
+    def identity(self, text):
+        with open(self.gitconfig, "w") as fh:
+            fh.write(text)
 
     def calls(self):
         with open(self.log) as fh:
@@ -405,6 +411,100 @@ class InstallTests(Base):
             self.assertEqual(out.rstrip("\n").split("\n"), want)
             self.assertIn("--dry-run         change nothing; say what would happen", out)
             self.assertNotIn("GH_HOST", out)
+
+    NO_NAME = ("", "[user]\n\tname = t\n", "[user]\n\temail = t@example.test\n", "[user]\n\tname =\n\temail = t@example.test\n",
+               "[user]\n\tname = t\n\temail = \"  \"\n", "[user]\n\tname = \" \\t\"\n\temail = t@example.test\n")
+
+    def test_no_git_name_stops_before_the_repo_and_says_how(self):
+        self.add_stub("gh", STUB_GH)
+        for shell in self.SHELLS:
+            for text in self.NO_NAME:
+                self.identity(text)
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:])
+                self.assertEqual(code, 1, (shell, text, out))
+                self.assertNotIn("repo create", self.calls())
+                self.assertFalse(os.path.exists(os.path.join(self.home, "my-ai-os")))
+                self.assertIn('git config --global user.email "42+pat@users.noreply.github.com"', out)
+                self.assertIn('git config --global user.name "pat"', out)
+                self.assertIn("run this script again", out)
+
+    def test_git_name_is_asked_for_only_after_the_account_is_yours(self):
+        self.add_stub("gh", STUB_GH)
+        self.identity("")
+        code, out = self.sh_tty(self.ARGS, "no")
+        self.stopped(code, out)
+        self.assertNotIn("users.noreply", out)
+
+    def test_git_name_doing_what_it_says_is_enough(self):
+        self.add_stub("gh", STUB_GH)
+        self.identity("")
+        self.sh_tty(self.ARGS)
+        for line in ("user.name", "user.email"):
+            out = self.sh_tty(self.ARGS)[1]
+            cmd = re.search(r"git config --global %s \"[^\"]+\"" % line, out).group(0)
+            subprocess.run(cmd, shell=True, check=True, env=self.env())
+        self.assertEqual(self.sh_tty(self.ARGS)[0], 0)
+        self.assertIn("gh repo create", self.calls())
+
+    def test_git_name_of_the_folder_you_stand_in_does_not_count(self):
+        # it would be that repo's own name, not the new one's
+        self.add_stub("gh", STUB_GH)
+        self.identity("")
+        git_init(self.tmp)
+        for k in ("name", "email"):
+            subprocess.run(["git", "config", "user." + k, "t@example.test"], cwd=self.tmp, check=True)
+        code, out = self.sh_tty(self.ARGS)
+        self.assertEqual(code, 1, out)
+        self.env_extra["GIT_DIR"] = os.path.join(self.tmp, ".git")
+        code, out = self.sh_tty(self.ARGS)
+        self.assertEqual(code, 1, out)
+        self.assertNotIn("repo create", self.calls())
+
+    def test_git_name_dry_run_says_so_and_goes_on(self):
+        self.add_stub("gh", STUB_GH)
+        self.identity("")
+        for auth in ("1", "0"):
+            self.env_extra["STUB_GH_AUTH"] = auth
+            code, out = self.sh(self.ARGS + ["--dry-run"])
+            self.assertEqual(code, 0, out)
+            self.assertIn("git has no name or address", out)
+            self.assertIn("6. Health check", out)
+        self.assertIn("https://github.com/settings/emails", out)
+        self.assertNotIn("+@", out)
+        self.identity("[user]\n\tname = t\n\temail = t@example.test\n")
+        self.assertNotIn("git has no name", self.sh(self.ARGS + ["--dry-run"])[1])
+
+    def test_git_name_is_not_needed_for_a_repo_that_is_there(self):
+        self.add_stub("gh", STUB_GH)
+        self.assertEqual(self.sh_tty(self.ARGS)[0], 0)
+        self.identity("")
+        self.assertEqual(self.sh(self.ARGS)[0], 0)
+
+    def test_clone_command_means_github_and_warns_of_the_distro_gh(self):
+        self.add_stub("gh", STUB_GH.replace('"repo create")', '"repo create") exit 1 ;;\n  "repo create-x")'))
+        out = self.sh_tty(self.ARGS)[1]
+        self.assertIn("GH_HOST=github.com gh repo clone", out)
+        os.unlink(os.path.join(self.stubs, "gh"))
+        out = self.sh(self.ARGS)[1]
+        self.assertIn("not the gh that Debian or Ubuntu packages", out)
+
+    def test_account_tracing_does_not_show_the_code(self):
+        self.add_stub("gh", STUB_GH)
+        for how, extra in ((["bash", "-x"], {}), (["bash"], {"SHELLOPTS": "xtrace"}), (["dash", "-x"], {}), (["bash", "--posix", "-x"], {}), (["bash", "-xv"], {})):
+            if not shutil.which(how[0]):
+                continue
+            self.env_extra.update({"SHELLOPTS": None})
+            self.env_extra.update(extra)
+            log = os.path.join(self.tmp, "trace")
+            open(log, "w").close()
+            code, out = self.sh_tty([shutil.which(how[0])] + how[1:] + self.ARGS[1:], [lambda c: "no"] * 3, redirect=log)
+            c = self.codes(out)
+            self.assertEqual(len(c), 3, (how, out))
+            with open(log) as fh:
+                text = fh.read()
+            self.assertIn("STOPPED", text)
+            for x in c:
+                self.assertNotIn(x, text, how)
 
     def test_account_a_name_piped_in_is_not_the_person(self):
         self.add_stub("gh", STUB_GH)

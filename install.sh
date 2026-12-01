@@ -104,6 +104,7 @@ CODE_CHARS=ABCDEFGHJKMNPQRSTUVWXYZ23456789
 new_code() { dd if=/dev/urandom bs=256 count=1 2>/dev/null | LC_ALL=C tr -dc "$CODE_CHARS" | cut -c1-4; }
 account_now() { gh api user --jq '[.id, .login] | @tsv' 2>/dev/null | head -n 2; }
 confirm_account() {
+  set +x    # a trace (bash -x) goes to the error output, and would carry the code there
   _acct="$(account_now)"
   _id="${_acct%%	*}"; GH_OWNER="${_acct#*	}"
   case "$_id" in ''|*[!0-9]*) GH_OWNER="" ;; esac
@@ -166,6 +167,24 @@ confirm_account() {
   return 1
 }
 
+# git with no name or address may make one up from the login and the computer's name, and put it in every commit.
+# Asked from / and without GIT_DIR: the name of a repo you happen to stand in isn't the new one's.
+git_set() { [ -n "$(cd / && unset GIT_DIR GIT_WORK_TREE && git config "$1" 2>/dev/null | tr -d ' \t\r\n')" ]; }
+git_name() {
+  git_set user.name && git_set user.email && return 0
+  say "   git has no name or address for you. It could put this computer's name in every commit."
+  if [ -n "$GH_OWNER" ]; then
+    need "tell it GitHub's no-reply address for your account (any name will do):"
+    say "     git config --global user.name \"$GH_OWNER\""
+    say "     git config --global user.email \"$_id+$GH_OWNER@users.noreply.github.com\""
+  else
+    need "set it with  git config --global user.name  and  user.email ; your no-reply address is on https://github.com/settings/emails"
+  fi
+  if [ "$DRY" = 1 ]; then say "   (dry run: a real run would stop here until that's set)"; return 0; fi
+  say; say "   Nothing was made. Set those, then run this script again."
+  return 1
+}
+
 STOP=0   # set to 1 when the person must do something before we can go on
 
 # ---- 1. git and gh ---------------------------------------------------------
@@ -187,7 +206,7 @@ if command -v gh >/dev/null 2>&1; then
   say "   gh:  found ($(gh --version 2>/dev/null | head -n 1))"
 else
   say "   gh:  NOT FOUND"
-  need "install the GitHub CLI from https://cli.github.com (macOS: brew install gh; Linux: follow the page's steps for your system)"
+  need "install the GitHub CLI from https://cli.github.com (macOS: brew install gh; Linux: follow the page's steps for your system, not the gh that Debian or Ubuntu packages: GitHub says its 2.45 and 2.46 are broken)"
   [ "$OS" = Darwin ] && need "macOS: no Homebrew yet? See https://brew.sh. It ends by printing two lines for ~/.zprofile; run them, open a new Terminal window, then run this script again"
   STOP=1
 fi
@@ -220,6 +239,7 @@ elif [ -d "$DIR" ] && [ -n "$(ls -A "$DIR" 2>/dev/null)" ]; then
   exit 1
 else
   confirm_account || exit 1
+  git_name || exit 1
   say "   Will create a private repo named '$NAME' from the template $TEMPLATE, in $DIR"
   if [ "$DRY" = 1 ]; then
     say "   would run: (cd $PARENT && gh repo create ${GH_OWNER:+$GH_OWNER/}$NAME --private --template $TEMPLATE --clone)"
@@ -228,7 +248,7 @@ else
     [ -d "$DIR" ] && rmdir "$DIR" 2>/dev/null   # empty folder: let gh clone into it
     if ! (cd "$PARENT" && gh repo create "$GH_OWNER/$NAME" --private --template "$TEMPLATE" --clone); then
       say "   gh could not create the repo."
-      need "if a repo called '$NAME' already exists on your GitHub, run:  gh repo clone <your-user>/$NAME $DIR   then run this script again"
+      need "if a repo called '$NAME' already exists on your GitHub, run:  GH_HOST=github.com gh repo clone <your-user>/$NAME $DIR   then run this script again"
       exit 1
     fi
   fi
