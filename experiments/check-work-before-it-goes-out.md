@@ -42,6 +42,14 @@ The checklist said no, as it should: four of its five points could not be shown.
 
 Why, or good to know: A verdict and its reason can contradict each other, so read both. The reviewer had also been given only part of the change, because the worker could not save the whole of it.
 
+## Stop a to-do item from being ticked as done when it is not
+
+**Worked** (2026-10). Tool: A script of ours that reads the report and the main branch. Cost: free.
+
+Tried on copies of six old cases. It refused four, asked a person to confirm one, and ticked one, which is what we wanted for each. 42 tests pass.
+
+Why, or good to know: It looks for a last line that says PASS and for every named file on the main branch. PASS shows only that the worker finished. Four older tests were changed to supply that line. One case depends on words in the title, and one ticks because a file name matches without its folder.
+
 ## Stop a text check from failing videos for words in old photos
 
 **Partly worked** (2026-10). Tool: A script of ours with OCR. Cost: free.

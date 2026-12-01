@@ -588,5 +588,65 @@
   "what": "It listed 217 groups of files over 1 GiB with the same name and exactly the same size on two or more disks: about 2.19 TiB in extra copies.",
   "why": "Same name and size is a candidate and not proof, and the report says so at the top: nothing was compared byte for byte, moved or deleted. Compare a checksum before removing any.",
   "cost": "not recorded"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Give a worker only the tools it needs, and see what happens when one is missing",
+  "tool": "Claude Code worker, Sonnet, with a list of allowed tools",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Without the Edit tool on its list the worker could not make a one-line fix. It stopped, changed nothing and wrote down the exact line. With Edit added, a second run made the fix, and a second look by another agent agreed.",
+  "why": "The limit held and cost one extra run. The first check after the edit still failed, because that check reads only what is committed: commit locally, then check.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Stop a to-do item from being ticked as done when it is not",
+  "tool": "A script of ours that reads the report and the main branch",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Tried on copies of six old cases. It refused four, asked a person to confirm one, and ticked one, which is what we wanted for each. 42 tests pass.",
+  "why": "It looks for a last line that says PASS and for every named file on the main branch. PASS shows only that the worker finished. Four older tests were changed to supply that line. One case depends on words in the title, and one ticks because a file name matches without its folder.",
+  "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Ask several agents the same question: which three changes would make our system do more",
+  "tool": "Gemini, Claude and Grok; a fourth agent had not answered yet",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Of the three changes they agreed on, two were already there. The third needed a person's yes, because it changes how jobs are started.",
+  "why": "The question described the system in a paragraph. Let one agent check the list against the real system before anyone builds.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Run an overnight batch of pictures and moving shots on two graphics cards",
+  "tool": "Z-Image, LTX-Video and Wan 2.2, two RTX 3090",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "437 items came out and 4 failed. All four failures were Wan 2.2 running out of memory.",
+  "why": "The batch had only two Wan clips, and a failed first try and a failed second try each count, so most likely both clips failed twice. Our notes point to the step that turns the result into a picture. That is from the code and public reports: the error text itself was not read.",
+  "cost": "free models"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Test whether a model keeps every part of a long request and checks itself truthfully",
+  "tool": "Grok 4.7, a three-minute video script in five parts",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Both times all five parts came, in order, within the word limit (510 and 528 words), and its own check line was right.",
+  "why": "The same task twice, two weeks apart, so it shows little about other tasks. Nobody had a rule for judging whether the text was good; that was one opinion.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Call a command-line agent from a script and get one answer back",
+  "tool": "Antigravity CLI (agy) with gemini-3.8-flash",
+  "outcome": "worked",
+  "date": "2026-11",
+  "what": "The first version guessed where the question goes among the options. With the question as the last argument, right after its own option, one real run gave back the test word whole, with no action refused.",
+  "why": "The exit code is no guide: this program ends with 0 after some errors, and after a run in which an action was refused. Read the status in its JSON. One short run; the first draft was filed without having been run at all, and said so.",
+  "cost": "not recorded"
  }
 ]

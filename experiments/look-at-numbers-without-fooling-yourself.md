@@ -18,6 +18,14 @@ The middle run time was 16.1 minutes on 30 October and 8.1 on 12 November, and t
 
 Why, or good to know: The number follows how busy the day was, so two days picked out prove nothing. The line of 12 November itself still lists long runs reading both files two to five times. Compare many days, or count the reads.
 
+## Test whether a model keeps every part of a long request and checks itself truthfully
+
+**Worked** (2026-10). Tool: Grok 4.7, a three-minute video script in five parts. Cost: not recorded.
+
+Both times all five parts came, in order, within the word limit (510 and 528 words), and its own check line was right.
+
+Why, or good to know: The same task twice, two weeks apart, so it shows little about other tasks. Nobody had a rule for judging whether the text was good; that was one opinion.
+
 ## Test whether a chat agent can make a five-second video
 
 **Didn't work** (2026-10). Tool: Grok Bot. Cost: not recorded.
