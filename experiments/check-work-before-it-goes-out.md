@@ -10,6 +10,14 @@ It passed a true draft, failed one with a wrong number planted in it, and failed
 
 Why, or good to know: Three live checks, on our own pages only. 32 tests pass. It was not in daily use yet.
 
+## Make a script the first gate a finished video must pass
+
+**Partly worked** (2026-11). Tool: A script of ours: score, spelling, size, loudness, black and frozen parts. Cost: not recorded.
+
+Of 229 check files on hand, 149 pass and 80 fail (65%). A video that fails cannot be approved by the normal command, and approval is tied to the exact file, so a new render must be approved again.
+
+Why, or good to know: Some of the 229 belong to old versions that were replaced, so 65% is not a first-try rate, though our own table calls it that. Nobody counted how many failures were real faults, or what the script missed. A person still looks at six frames before saying yes.
+
 ## Find parts that overlap in a 3D model before rendering it
 
 **Partly worked** (2026-11). Tool: Blender, a script of ours. Cost: free program.

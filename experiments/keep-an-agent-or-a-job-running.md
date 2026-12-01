@@ -10,6 +10,14 @@ Three times in two days it said the daily uploads were on track. They had stoppe
 
 Why, or good to know: The status came from memory. The rule since: say "fine" or "done" only after looking at the real output in the last hour, and name what was looked at. A check that is silent when all is well is also silent when it is broken.
 
+## Reach a new model on a free key, by its web address and through a command-line agent
+
+**Worked** (2026-11). Tool: Gemini 4 Hydrogen, free tier; Antigravity CLI (agy). Cost: free tier.
+
+Each way answered a one-word question once: 4.98 seconds by web address, 5.96 through the agent, with no sign-in asked for.
+
+Why, or good to know: The first run through the agent proved nothing: the key was not set, and it had answered through another login. Set the key, run again, and check which one was used. The first stored key had also stopped working and needed a new one. Two one-word answers say nothing about real work.
+
 ## Let a computer with a graphics card install its security updates by itself
 
 **Didn't work** (2026-11). Tool: Debian unattended upgrades, NVIDIA driver 535. Cost: free.
@@ -33,6 +41,14 @@ Why, or good to know: It depended on one process staying alive, with no timer to
 One short question answered, with its cost read from the answer and written to a log.
 
 Why, or good to know: The guard counted every line of the log as a run, so each call used up two of the day's 20. Count the runs, not the lines.
+
+## Run one-off research and writing jobs on a command-line agent without watching it
+
+**Partly worked** (2026-10). Tool: Antigravity CLI (agy) 1.4.7. Cost: not recorded.
+
+Of the last ten jobs in the log, six finished on the first try, one was started again after a crash and then finished, and three crashed. The six took 184 minutes in the middle case; five of them say exactly 3 h 04 min.
+
+Why, or good to know: The newest crashes came from prompts that made the agent want a shell command, which a run without a screen refuses by itself. A newer version of the tool changed nothing. Our notes don't say why five times are the same, so don't read them as the time the work took.
 
 ## Plan and dry-run an overnight batch of image and video models on one graphics card
 

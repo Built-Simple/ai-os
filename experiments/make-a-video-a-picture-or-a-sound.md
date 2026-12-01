@@ -42,6 +42,22 @@ The second test clip was good enough to set the bar: one object, glass, rim ligh
 
 Why, or good to know: Render to numbered pictures and join them after; one bad frame in a straight-to-video render wastes the whole run.
 
+## Make a picture and a short video from a command-line agent with no extra payment
+
+**Didn't work** (2026-10). Tool: Antigravity CLI (agy), gemini-3.8-flash. Cost: nothing spent.
+
+Neither came out. Asked for a picture, it answered with a description of one. It had no command for video, so that was not tried.
+
+Why, or good to know: A subscription in the web app and the paid interface for programs are separate things: check which one a tool can use before planning on it. The agent wrote this report about itself, and the prices and limits in it came from web pages we did not check.
+
+## Have a chat agent make three short video clips
+
+**Didn't work** (2026-10). Tool: Grok Imagine, asked for by an agent session. Cost: nothing used.
+
+0 of 3. The session had a tool for still pictures and none for video, and the website asked for a sign-in, so nothing was started.
+
+Why, or good to know: What the website can do is not always what the agent on the same plan can do: ask it for one clip before planning three. This is the agent's own report.
+
 ## Give old photos a gentle 3D movement
 
 **Worked** (2026-10). Tool: Depth Anything V2 Small. Cost: free (Apache 2.0).

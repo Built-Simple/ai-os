@@ -308,5 +308,75 @@
   "what": "It passed a true draft, failed one with a wrong number planted in it, and failed a claim with no source, in half a minute to three minutes each.",
   "why": "Three live checks, on our own pages only. 32 tests pass. It was not in daily use yet.",
   "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Run one-off research and writing jobs on a command-line agent without watching it",
+  "tool": "Antigravity CLI (agy) 1.4.7",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Of the last ten jobs in the log, six finished on the first try, one was started again after a crash and then finished, and three crashed. The six took 184 minutes in the middle case; five of them say exactly 3 h 04 min.",
+  "why": "The newest crashes came from prompts that made the agent want a shell command, which a run without a screen refuses by itself. A newer version of the tool changed nothing. Our notes don't say why five times are the same, so don't read them as the time the work took.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Let a small model file tasks into a repository, with a program deciding what it may change",
+  "tool": "Claude Haiku without a screen, a fresh copy of the repository for each run",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "It runs on a timer. A program checks that only the few allowed files changed, that there is a result line for each item, and that the document checks pass, and only then merges. In about three and a half days: 8 failure lines in the log, and one time it had to call for help.",
+  "why": "Items are marked as done only after the merge, so a failed run can be tried again. The count is of failures only: our notes don't say how many runs went well, or how often a task was filed wrongly.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Make a picture and a short video from a command-line agent with no extra payment",
+  "tool": "Antigravity CLI (agy), gemini-3.8-flash",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "Neither came out. Asked for a picture, it answered with a description of one. It had no command for video, so that was not tried.",
+  "why": "A subscription in the web app and the paid interface for programs are separate things: check which one a tool can use before planning on it. The agent wrote this report about itself, and the prices and limits in it came from web pages we did not check.",
+  "cost": "nothing spent"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Have a chat agent make three short video clips",
+  "tool": "Grok Imagine, asked for by an agent session",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "0 of 3. The session had a tool for still pictures and none for video, and the website asked for a sign-in, so nothing was started.",
+  "why": "What the website can do is not always what the agent on the same plan can do: ask it for one clip before planning three. This is the agent's own report.",
+  "cost": "nothing used"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Test a guard that stops a runaway loop of agent jobs",
+  "tool": "A script of ours: a stop file, a daily limit on runs and one on dollars",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Seven runs with throwaway settings all did what they should: two were let through, and five refused, for the stop file, the run limit (twice), the dollar limit and missing settings. A refusal is not counted as a run.",
+  "why": "Know its holes. Deleting its log sets the day's counts back to zero, and it believes the cost the caller gives it: a caller that always says 0 leaves only the run limit. These were tests, not a real runaway.",
+  "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Reach a new model on a free key, by its web address and through a command-line agent",
+  "tool": "Gemini 4 Hydrogen, free tier; Antigravity CLI (agy)",
+  "outcome": "worked",
+  "date": "2026-11",
+  "what": "Each way answered a one-word question once: 4.98 seconds by web address, 5.96 through the agent, with no sign-in asked for.",
+  "why": "The first run through the agent proved nothing: the key was not set, and it had answered through another login. Set the key, run again, and check which one was used. The first stored key had also stopped working and needed a new one. Two one-word answers say nothing about real work.",
+  "cost": "free tier"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Make a script the first gate a finished video must pass",
+  "tool": "A script of ours: score, spelling, size, loudness, black and frozen parts",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "Of 229 check files on hand, 149 pass and 80 fail (65%). A video that fails cannot be approved by the normal command, and approval is tied to the exact file, so a new render must be approved again.",
+  "why": "Some of the 229 belong to old versions that were replaced, so 65% is not a first-try rate, though our own table calls it that. Nobody counted how many failures were real faults, or what the script missed. A person still looks at six frames before saying yes.",
+  "cost": "not recorded"
  }
 ]
