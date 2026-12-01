@@ -63,7 +63,8 @@ def run(cmd, cwd=None, timeout=30):
     exe = shutil.which(cmd[0])
     if not exe:
         return 127, ""
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0")
+    # gh talks to whatever GH_HOST names (a company GitHub, say). Everything here is about github.com.
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GH_HOST="github.com")
     try:
         p = subprocess.run([exe] + cmd[1:], cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
                            stderr=subprocess.DEVNULL, timeout=timeout)
@@ -113,11 +114,21 @@ class Repo:
 
 # -------------------------------------------------------------- who is signed in
 
+def token_note():
+    """gh uses a token in the environment before any sign-in, so signing out and in changes nothing. Names only."""
+    names = [n for n in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(n)]
+    return "".join("\n%s is set in this terminal, and GitHub's tool uses it before any sign-in. Run  unset %s  first." % (n, n) for n in names)
+
+
+def how_to_switch(kind):
+    return SWITCH[kind] + (token_note() if kind == "github" else "")
+
+
 def github_account():
     code, txt = run(["gh", "api", "user", "--jq", "[.id, .login] | @tsv"], timeout=30)
     m = re.match(r"\A([0-9]+)\t([A-Za-z0-9][A-Za-z0-9_-]*)\n?\Z", txt)
     if code != 0 or not m:
-        raise Stop("GitHub didn't say who is signed in. Run:  gh auth status")
+        raise Stop("GitHub didn't say who is signed in. Run:  gh auth status --hostname github.com" + token_note())
     return {"key": "github:%s:%s" % m.groups(), "show": m.group(2), "type": m.group(2), "what": "GitHub account"}
 
 
@@ -137,7 +148,7 @@ def vault_account():
 
 ACCOUNTS = {"github": github_account, "vault": vault_account}
 SWITCH = {
-    "github": "Sign out:  gh auth logout --hostname github.com\nThen sign in again:  gh auth login --web\n"
+    "github": "Sign out:  gh auth logout --hostname github.com\nThen sign in again:  gh auth login --hostname github.com --web\n"
               "Your browser may be signed in to GitHub as someone else: check the name on GitHub's page BEFORE you approve.",
     "vault": "Sign out:  bw logout\nThen sign in again, typing YOUR email:  bw login",
 }
@@ -213,7 +224,7 @@ def cmd_account(repo, kind):
     write_file(repo.path(CONFIRMED), json.dumps(data), 0o600)
     if not good:
         out("STOPPED. Nothing was made or changed with that account.")
-        out(SWITCH[kind])
+        out(how_to_switch(kind))
         return 1
     out("Noted: this is your %s. If another one is ever signed in here, the lesson's check fails until you say so again." % a["what"])
     return 0
@@ -225,7 +236,7 @@ def account_ok(repo, kind):
     if c is None:
         return "nobody has said yet that this %s is theirs. Run it yourself:  python3 tools/guide account %s" % (a["what"], kind)
     if c != a["key"]:
-        return "STOP: a DIFFERENT %s is signed in now than the one you said is yours.\n%s" % (a["what"], SWITCH[kind])
+        return "STOP: a DIFFERENT %s is signed in now than the one you said is yours.\n%s" % (a["what"], how_to_switch(kind))
     return None
 
 

@@ -74,6 +74,8 @@ def path_hint(cmd):
 
 def run(cmd, cwd=None, timeout=15, env=None):
     """Run a command; return (code, stdout). Never raises."""
+    if cmd[0] == "gh":      # gh talks to whatever GH_HOST names; everything here is about github.com
+        env = dict(env or os.environ, GH_HOST="github.com")
     try:
         p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True,
                            timeout=timeout, env=env)
@@ -124,10 +126,19 @@ def check_git(r):
     return False
 
 
+ORIGIN_RE = re.compile(r"\A(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?\n?\Z")
+
+
+def token_note():
+    """gh uses a token in the environment before any sign-in, so signing in changes nothing. Names only, never a value."""
+    names = [n for n in ("GH_TOKEN", "GITHUB_TOKEN") if os.environ.get(n)]
+    return "".join(" (%s is set in this terminal and is used before any sign-in: run  unset %s  first)" % (n, n) for n in names)
+
+
 def gh_signed_in():
     if not shutil.which("gh"):
         return None
-    code, _ = run(["gh", "auth", "status"], timeout=20)
+    code, _ = run(["gh", "auth", "status", "--hostname", "github.com"], timeout=20)
     return code == 0
 
 
@@ -135,12 +146,12 @@ def check_github(r):
     s = gh_signed_in()
     if s is None:
         r.bad("GitHub is signed in", "the GitHub CLI (gh) was not found.",
-              "install it from https://cli.github.com, then run: gh auth login")
+              "install it from https://cli.github.com, then run: gh auth login --hostname github.com --web" + token_note())
     elif s:
         r.ok("GitHub is signed in")
     else:
         r.bad("GitHub is signed in", "gh is installed but not signed in.",
-              "run: gh auth login")
+              "run: gh auth login --hostname github.com --web" + token_note())
     return s
 
 
@@ -153,19 +164,29 @@ def check_private(r, d, signed_in, has_remote):
     name = "this repo is private"
     if not has_remote:
         r.bad(name, "there is no GitHub copy to check yet.",
-              "create it: gh repo create <name> --private --source . --push")
+              "create it: GH_HOST=github.com gh repo create <name> --private --source . --push")
         return
     if not signed_in:
-        r.bad(name, "cannot tell until GitHub is signed in.", "run: gh auth login")
+        r.bad(name, "cannot tell until GitHub is signed in.", "run: gh auth login --hostname github.com --web" + token_note())
         return
-    code, out = run(["gh", "repo", "view", "--json", "isPrivate", "-q", ".isPrivate"],
+    # Name the repo. Left to itself gh picks a remote (upstream before origin) and answers for that one.
+    code, url = run(["git", "remote", "get-url", "origin"], cwd=d)
+    if code != 0:
+        r.bad(name, "there is no remote called origin, so this can't be checked.", "look at: git remote -v")
+        return
+    m = ORIGIN_RE.match(url)
+    if not m:
+        r.bad(name, "origin isn't on github.com (or isn't a plain https or git@ address), so this can't be checked.", "look at: git remote -v")
+        return
+    repo = "%s/%s" % m.groups()
+    code, out = run(["gh", "repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"],
                     cwd=d, timeout=30)
     out = out.strip().lower()
     if code == 0 and out == "true":
         r.ok(name)
     elif code == 0 and out == "false":
         r.bad(name, "this repo is PUBLIC, so anyone can read your memory and rules.",
-              "make it private: gh repo edit --visibility private --accept-visibility-change-consequences")
+              "make it private: GH_HOST=github.com gh repo edit %s --visibility private --accept-visibility-change-consequences" % repo)
     else:
         r.bad(name, "could not read the repo's visibility from GitHub.",
               "check the remote with: git remote -v")
@@ -228,7 +249,7 @@ def check_backup(r, d):
     code, remotes = run(["git", "remote"], cwd=d)
     if code != 0 or not remotes.strip():
         r.bad(name, "this repo has no remote, so nothing is backed up.",
-              "gh repo create <name> --private --source . --push")
+              "GH_HOST=github.com gh repo create <name> --private --source . --push")
         return False
     code, up = run(["git", "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}"], cwd=d)
     if code != 0:

@@ -582,7 +582,8 @@ class DoctorHelpers(Base):
         git_init(d)
         subprocess.run(["git", "add", "-A"], cwd=d, check=True)
         subprocess.run(g + ["commit", "-q", "-m", "init"], cwd=d, check=True)
-        subprocess.run(["git", "remote", "add", "origin", self.remote], cwd=d, check=True)
+        subprocess.run(["git", "remote", "add", "origin", "https://github.com/pat/my-ai-os.git"], cwd=d, check=True)
+        subprocess.run(["git", "config", "remote.origin.pushurl", self.remote], cwd=d, check=True)
         if push:
             subprocess.run(["git", "push", "-q", "-u", "origin", "main"], cwd=d, check=True)
         return d
@@ -638,13 +639,117 @@ class DoctorTests(DoctorHelpers):
         subprocess.run(["git", "add", "-A"], cwd=d, check=True)
         self.assertEqual(self.doctor(d)[0], 0)
 
+    def test_a_company_github_in_gh_host_is_never_the_one_checked(self):
+        d = self.green()
+        self.env_extra["GH_HOST"] = "ghe.company.test"
+        code, out = self.doctor(d)
+        self.assertEqual(code, 0, out)
+        self.assertNotIn("WRONG HOST", self.calls())
+
+    def test_the_commands_it_prints_mean_github(self):
+        self.add_stub("gh", STUB_GH)
+        self.env_extra["STUB_GH_AUTH"] = "0"
+        d = self.make_repo(push=False)
+        outs = [self.doctor(d)[1]]
+        subprocess.run(["git", "remote", "remove", "origin"], cwd=d, check=True)
+        outs.append(self.doctor(d)[1])
+        os.unlink(os.path.join(self.stubs, "gh"))
+        outs.append(self.doctor(d)[1])
+        self.assertNotIn("NO HOST", self.calls())
+        for out in outs:
+            for f in re.findall(r"gh auth login[^\n]*", out):
+                self.assertTrue(f.startswith("gh auth login --hostname github.com"), f)
+            for f in re.findall(r"[^\n]*gh repo create[^\n]*", out):
+                self.assertIn("GH_HOST=github.com gh repo create", f)
+        self.assertIn("gh auth login --hostname github.com", "".join(outs))
+        self.assertIn("GH_HOST=github.com gh repo create", outs[1])
+
+    def test_each_line_that_says_sign_in_names_the_token(self):
+        d = self.make_repo()
+        for gh in (True, False):
+            if gh:
+                self.add_stub("gh", STUB_GH)
+                self.env_extra["STUB_GH_AUTH"] = "0"
+            else:
+                os.unlink(os.path.join(self.stubs, "gh"))
+            for n in ("GH_TOKEN", "GITHUB_TOKEN"):
+                self.env_extra.update({"GH_TOKEN": None, "GITHUB_TOKEN": None})
+                self.env_extra[n] = DUMMY_SECRET
+                out = self.doctor(d)[1]
+                self.assertNotIn(DUMMY_SECRET, out)
+                lines = [l for l in out.splitlines() if "gh auth login" in l]
+                self.assertEqual(len(lines), 2, out)
+                for line in lines:
+                    self.assertIn("(%s is set in this terminal and is used before any sign-in: run  unset %s  first)" % (n, n), line)
+
+    def test_a_token_that_makes_it_say_signed_out_is_named_and_not_shown(self):
+        self.add_stub("gh", STUB_GH)
+        d = self.make_repo()
+        self.env_extra["STUB_GH_AUTH"] = "0"
+        for n in ("GH_TOKEN", "GITHUB_TOKEN"):
+            self.env_extra.update({"GH_TOKEN": None, "GITHUB_TOKEN": None})
+            self.assertNotIn("is set", self.doctor(d)[1])
+            self.env_extra[n] = DUMMY_SECRET
+            out = self.doctor(d)[1]
+            self.assertIn(n + " is set", out)
+            self.assertNotIn(DUMMY_SECRET, out)
+
+    OTHER = ("https://github.com/someone/else.git", "https://ghe.company.test/pat/other.git")
+
+    def remotes(self, d, *pairs):
+        for n in subprocess.run(["git", "remote"], cwd=d, capture_output=True, text=True).stdout.split():
+            subprocess.run(["git", "remote", "remove", n], cwd=d, check=True)
+        for n, url in pairs:
+            subprocess.run(["git", "remote", "add", n, url], cwd=d, check=True)
+
+    def test_the_repo_checked_is_origin_whatever_other_remotes_there_are(self):
+        d = self.green()
+        for origin in ("https://github.com/pat/my-ai-os.git", "https://github.com/pat/my-ai-os", "git@github.com:pat/my-ai-os.git"):
+            for other in self.OTHER:
+                for n in ("upstream", "template", "github", "a", "z"):
+                    for pairs in ((("origin", origin), (n, other)), ((n, other), ("origin", origin))):
+                        self.remotes(d, *pairs)
+                        for private in ("true", "false"):
+                            self.env_extra["STUB_GH_PRIVATE"] = private
+                            out = self.doctor(d)[1]
+                            self.assertEqual("[ok]   this repo is private" in out, private == "true", (pairs, out))
+                            if private == "false":
+                                self.assertIn("GH_HOST=github.com gh repo edit pat/my-ai-os --visibility private", out)
+        self.assertNotIn("WRONG REPO", self.calls())
+
+    def test_an_origin_that_is_not_on_github_cannot_be_checked(self):
+        d = self.green()
+        for origin in ("https://ghe.company.test/pat/my-ai-os.git", "git@ghe.company.test:pat/my-ai-os.git", "/srv/pat/my-ai-os.git",
+                       "https://github.com.evil.test/pat/my-ai-os.git", "https://evil.test/github.com/pat/my-ai-os.git", "https://evil.test/https://github.com/pat/my-ai-os.git", "evil.test:git@github.com:pat/my-ai-os.git",
+                       "https://github.com/pat", "https://github.com/pat/my-ai-os/more", None):
+            for other in (None,) + self.OTHER + ("https://github.com/pat/my-ai-os.git",):
+                pairs = [(n, u) for n, u in (("origin", origin), ("upstream", other)) if u]
+                if not pairs:
+                    continue
+                self.remotes(d, *pairs)
+                for private in ("true", "false"):
+                    self.env_extra["STUB_GH_PRIVATE"] = private
+                    code, out = self.doctor(d)
+                    self.assertEqual(code, 1)
+                    self.assertIn("[FIX]  this repo is private: ", out)
+                    self.assertIn("origin isn't on github.com" if origin else "no remote called origin", out)
+                    self.assertNotIn("gh repo edit", out)
+                    self.assertNotIn("repo view", self.calls())
+
+    def test_the_make_it_private_command_means_github(self):
+        d = self.green()
+        self.env_extra["STUB_GH_PRIVATE"] = "false"
+        out = self.doctor(d)[1]
+        self.assertIn("gh repo edit", out)
+        self.assertEqual(out.count("gh repo edit"), out.count("GH_HOST=github.com gh repo edit"), out)
+
     def test_public_repo_fails(self):
         d = self.green()
         self.env_extra["STUB_GH_PRIVATE"] = "false"
         code, out = self.doctor(d)
         self.assertEqual(code, 1)
         self.assertIn("PUBLIC", out)
-        self.assertIn("gh repo edit --visibility private", out)
+        self.assertIn("gh repo edit pat/my-ai-os --visibility private", out)
 
     def test_not_signed_in_fails(self):
         d = self.green()
