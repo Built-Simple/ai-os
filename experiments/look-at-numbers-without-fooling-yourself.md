@@ -34,6 +34,14 @@ The run ended well in 6 seconds, printed OK and asked nothing, on two dates, and
 
 Why, or good to know: A test must contain the thing it tests: give it a command that has to be allowed and one that has to be refused. What it did show is that the setting starts.
 
+## Test that a file sync works by timing how long the newest file took to arrive
+
+**Didn't work** (2026-10). Tool: A script of ours: Google Drive to a git repository. Cost: free.
+
+The test said all was well on 29 October: the newest file had arrived at once. The sync had been stopped since the day before and stayed stopped for about 46 hours. A test of files that did arrive cannot see the ones that did not.
+
+Why, or good to know: The next idea, the age of the newest commit, also proved nothing: seven hours old only meant that nothing had changed. What did work is a time stamp the sync leaves after every round that ends well. The cause was another push landing during the minute a round takes.
+
 ## Give each short video a score before posting, and see if it predicts views
 
 **Didn't work** (2026-10). Tool: An estimate from Meta's TRIBE model (70%) and a hook and pacing rule (30%). Cost: not recorded.
@@ -41,3 +49,11 @@ Why, or good to know: A test must contain the thing it tests: give it a command 
 It did not. A score of 79.9 got 62 views and 77.5 got 16, while 66.7 got 562 and 74.6 got 741.
 
 Why, or good to know: Four examples, picked because they stood out. Our notes don't say why the score was wrong.
+
+## Build a small test to choose between ways of searching saved notes
+
+**Partly worked** (2026-10). Tool: Ten made-up notes, five questions and a plain keyword search. Cost: free.
+
+The runner works and the plain keyword search got five of five. So the test was too easy: it cannot tell a better search from the plain one.
+
+Why, or good to know: A test the simplest way already passes chooses nothing. It needs questions that share no words with the note. "Last spring" was matched as words, with no reading of dates.

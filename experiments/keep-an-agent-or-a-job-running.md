@@ -18,6 +18,14 @@ Each way answered a one-word question once: 4.98 seconds by web address, 5.96 th
 
 Why, or good to know: The first run through the agent proved nothing: the key was not set, and it had answered through another login. Set the key, run again, and check which one was used. The first stored key had also stopped working and needed a new one. Two one-word answers say nothing about real work.
 
+## Let several waiting jobs share a computer in place of one at a time
+
+**Worked** (2026-11). Tool: A lock script of ours with three places and priorities. Cost: free.
+
+In a simulation with eight jobs the whole round took 15.5 seconds with three places and 41.9 with one. The longest wait was 10.0 seconds against 36.4.
+
+Why, or good to know: Each simulated job only sleeps for 5 seconds, so it says nothing about jobs slowing each other down. One place is kept for short jobs. There is no ageing: a steady stream of high-priority jobs can hold back the rest.
+
 ## Let a computer with a graphics card install its security updates by itself
 
 **Didn't work** (2026-11). Tool: Debian unattended upgrades, NVIDIA driver 535. Cost: free.

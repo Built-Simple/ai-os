@@ -34,6 +34,14 @@ Four videos of 94 to 100 seconds came out and passed our script's checks. Two sh
 
 Why, or good to know: With the words "miniature diorama" in the request, hands and props walked into 7 of one video's first 16 clips. Leaving the phrase out, and naming hands and intruding objects as unwanted, fixed all 7. Z-Image takes no list of unwanted things, so say what should be there.
 
+## Render a short 3D cutaway with no graphics card
+
+**Worked** (2026-10). Tool: three.js in headless Chromium, its software renderer, and FFmpeg. Cost: free programs.
+
+An 18-second clip of 540 frames at 1080x1920 took 177 seconds, about 0.33 seconds a frame. A later version with soft shadows and blur took about 1.1 seconds a frame. Our notes say two runs give the same bytes.
+
+Why, or good to know: Every frame is worked out from its number alone, so it can be made again exactly. The versions of three.js and of the browser are fixed, and nothing loads from the web.
+
 ## Render a few frames with Blender on the processor
 
 **Partly worked** (2026-10). Tool: Blender, 540x960, 48 samples, 48 frames. Cost: free.
@@ -41,6 +49,14 @@ Why, or good to know: With the words "miniature diorama" in the request, hands a
 About 3.2 seconds a frame. It looked clean but plain. The graphics card did not start (OptiX error 7804).
 
 Why, or good to know: One test scene. A slow but sure way to begin. Our notes of that day don't say what the error came from.
+
+## Move the voice of short videos from an online service to your own computer, and check every line
+
+**Worked** (2026-10). Tool: Kokoro for the voice, faster-whisper to listen to it. Cost: free models.
+
+The online voice (edge-tts) had stopped working after five videos. Now each line is written down by a second model and said again until it matches the script. On four later videos of another series the match was 0.978 to 0.989.
+
+Why, or good to know: The same check measures speed: the earlier videos ran at 167 to 219 words a minute, and the first with the new voice at 146. Its score did not go up with it. Our notes don't say why the online voice stopped.
 
 ## Make sound effects with a local model
 
