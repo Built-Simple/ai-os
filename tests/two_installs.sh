@@ -7,7 +7,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 WORK="$(mktemp -d "${TMPDIR:-/tmp}/aios-two-installs.XXXXXX")"
 CORE="$WORK/core"; STUBS="$WORK/stubs"; GITBIN="$WORK/gitbin"
 mkdir -p "$CORE" "$STUBS" "$GITBIN"
-for t in bash sh env python3 uname dirname basename ls mkdir rmdir cp cat grep sed head cut rm true mv tr stty dd wc; do
+for t in bash sh env python3 uname dirname basename ls mkdir rmdir cp cat grep sed head cut rm true mv tr dd; do
   p="$(command -v "$t")" && ln -s "$p" "$CORE/$t"
 done
 ln -s "$(command -v git)" "$GITBIN/git"
@@ -41,9 +41,9 @@ while time.time() < end:
             break
         os.write(1, c.replace(b"\r\n", b"\n"))
         buf += c
-        if not done and buf.endswith(b"anything else stops: "):
+        if not done and buf.endswith(b"is a no): "):
             done = True
-            os.write(fd, b"pat\n")
+            os.write(fd, b"pat " + buf.rsplit(b"this code: ", 1)[1][:4] + b"\n")
 sys.exit(os.WEXITSTATUS(os.waitpid(pid, 0)[1]))
 EOF
   }

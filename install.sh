@@ -86,10 +86,11 @@ if [ -n "${AIOS_EXTRA_PATH+set}" ] || [ "$OS" = Darwin ]; then
   [ -n "$ADDED" ] && say "Also looking in:$ADDED (not on your PATH yet; see ~/.zprofile notes at the end)"
 fi
 
-# Show which GitHub account this is and ask, at the person's own terminal. Only the account's name typed back is
-# a yes. No terminal (an agent or a script ran this), anything else, or an odd answer from GitHub: stop.
-# It stops mistakes: an agent running as the same user could open a terminal of its own and answer.
-# Sets GH_OWNER. Anything typed or pasted before the question is thrown away.
+# Show which GitHub account this is and ask, at the person's own terminal. The account's name AND a code made for this one
+# question are a yes. Nothing typed, pasted or piped in before can hold a code that didn't exist yet, so it's just a wrong
+# answer; after three, or an odd answer from GitHub, or with no terminal (an agent or a script ran this): stop.
+# It stops mistakes: an agent running as the same user could open a terminal of its own, read the code and answer.
+# Sets GH_OWNER.
 # gh uses a token in the environment before any sign-in, so signing out and in changes nothing. Names only, never a value.
 token_note() {
   for _n in GH_TOKEN GITHUB_TOKEN; do
@@ -98,6 +99,9 @@ token_note() {
   done
   return 0
 }
+# No look-alikes: no 0 O, 1 I L. 256 random bytes hold about 31 of these; too few and it's no code, and we stop.
+CODE_CHARS=ABCDEFGHJKMNPQRSTUVWXYZ23456789
+new_code() { dd if=/dev/urandom bs=256 count=1 2>/dev/null | LC_ALL=C tr -dc "$CODE_CHARS" | cut -c1-4; }
 account_now() { gh api user --jq '[.id, .login] | @tsv' 2>/dev/null | head -n 2; }
 confirm_account() {
   _acct="$(account_now)"
@@ -115,39 +119,37 @@ confirm_account() {
   esac
   say "   GitHub account signed in on this computer: $GH_OWNER"
   if [ "$DRY" = 1 ]; then
-    say "   (dry run: a real run would ask you to type that name before making anything)"; return 0
+    say "   (dry run: a real run would ask you to type that name and a code before making anything)"; return 0
   fi
   if ! ( : </dev/tty ) 2>/dev/null; then    # in a subshell: in dash a failed redirection on ":" would end this script
     say "   STOPPED. There is no terminal to ask you on, and nobody else can answer this. Nothing was made."
     need "open a terminal yourself and run:  bash install.sh"; return 1
   fi
-  _old="$(stty -g </dev/tty 2>/dev/null)"
-  if [ -z "$_old" ] || ! dd if=/dev/null bs=1 count=0 2>/dev/null || ! [ "$(printf x | wc -c 2>/dev/null)" -eq 1 ] 2>/dev/null; then
-    say "   STOPPED. I can't clear this terminal before asking (stty, dd or wc isn't working), so an answer could be an old one. Nothing was made."
-    need "run this in an ordinary terminal window"; return 1
-  else
-    # From here until it's put back the terminal shows nothing typed, so a Ctrl-C must put it back too.
-    trap 'stty "$_old" </dev/tty 2>/dev/null; exit 130' INT TERM HUP
-    # "time 1": a read waits a tenth of a second, so it's over when nothing has come for that long.
-    stty -icanon -echo min 0 time 1 </dev/tty 2>/dev/null
-    # Count bytes: $(...) drops newlines, so a chunk of nothing but Enter would look like the end.
-    _left=64
-    while [ "$(dd bs=4096 count=1 </dev/tty 2>/dev/null | wc -c)" -gt 0 ]; do
-      _left=$((_left - 1))
-      [ "$_left" -gt 0 ] || break
-    done
-    stty "$_old" </dev/tty 2>/dev/null
-    trap - INT TERM HUP
-    if [ "$_left" -le 0 ]; then
-      say; say "   STOPPED. Something keeps typing into this terminal, so I can't tell whose answer it would be. Nothing was made."
-      need "run this again in a terminal where nothing else types"; return 1
-    fi
-  fi
-  printf '   GitHub account signed in here: %s\n' "$GH_OWNER" >/dev/tty
-  printf '   Is that YOURS, and where your repo should go? Type the account name to say yes; anything else stops: ' >/dev/tty
-  _ans=""
-  IFS= read -r _ans </dev/tty || _ans=""
-  if [ "$_ans" = "$GH_OWNER" ]; then
+  unset _code _said _ans    # an exported one would hand the code to every program started below
+  for _try in 1 2 3; do
+    _code="$(new_code)"
+    case "$_code" in
+      [$CODE_CHARS][$CODE_CHARS][$CODE_CHARS][$CODE_CHARS]) ;;
+      *) _code=""
+         say "   STOPPED. I can't make a code for the question on this computer (/dev/urandom, dd, tr or cut isn't working). Nothing was made."
+         need "run this in an ordinary terminal window"; return 1 ;;
+    esac
+    # The code goes to the terminal and nowhere else.
+    [ "$_try" = 1 ] || printf '   That was not the name and the code. A new code:\n' >/dev/tty
+    printf '   GitHub account signed in here: %s\n' "$GH_OWNER" >/dev/tty
+    printf '   Is that YOURS, and where your repo should go? To say yes type that name, a space, and this code: %s\n' "$_code" >/dev/tty
+    printf '   Your answer (anything else is a no): ' >/dev/tty
+    _ans=""
+    IFS= read -r _ans </dev/tty || { _ans=""; _try=end; }
+    # the name exactly; the code in any case
+    _said="$(printf '%s' "${_ans##* }" | LC_ALL=C tr abcdefghjkmnpqrstuvwxyz ABCDEFGHJKMNPQRSTUVWXYZ)"
+    _yes=0
+    case "$_ans" in "$GH_OWNER "*) [ "${_ans% *}" = "$GH_OWNER" ] && [ "$_said" = "$_code" ] && _yes=1 ;; esac
+    unset _code _said _ans
+    [ "$_try" != end ] || break
+    [ "$_yes" = 0 ] || break
+  done
+  if [ "$_yes" = 1 ]; then
     _again="$(account_now)"
     [ "$_again" = "$_acct" ] && return 0
     say

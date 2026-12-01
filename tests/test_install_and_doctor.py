@@ -2,7 +2,6 @@
 
 No network, no real sign-in, no real GitHub. Run: tools/run-tests
 """
-import fcntl
 import os
 import pty
 import re
@@ -10,10 +9,7 @@ import select
 import shutil
 import stat
 import subprocess
-import signal
 import tempfile
-import termios
-import threading
 import time
 import unittest
 
@@ -21,7 +17,7 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 INSTALL = os.path.join(ROOT, "install.sh")
 DOCTOR = os.path.join(ROOT, "tools", "aios-doctor")
 CORE_TOOLS = ["bash", "sh", "env", "python3", "uname", "dirname", "basename", "ls", "mkdir",
-              "rmdir", "cp", "cat", "grep", "sed", "head", "cut", "rm", "true", "mv", "tr", "stty", "dd", "wc"]
+              "rmdir", "cp", "cat", "grep", "sed", "head", "cut", "rm", "true", "mv", "tr", "dd"]
 DUMMY_SECRET = "dummy-secret-value-do-not-print-123"
 
 STUB_VERSIONED = '#!/usr/bin/env bash\necho "%s 9.9.9 (stub)"\n'
@@ -94,16 +90,19 @@ class Base(unittest.TestCase):
                            text=True, stdin=subprocess.DEVNULL, timeout=120, start_new_session=True)
         return p.returncode, p.stdout + p.stderr
 
-    def sh_tty(self, args, answer="pat", first=b"", before=None, redirect=None):
+    def sh_tty(self, args, answer="pat", first=b"", before=None, redirect=None, stdin=None):
         """Run with a terminal of its own, and answer the account question the way a person would."""
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(self.tmp)
+            if stdin:
+                os.dup2(os.open(stdin, os.O_RDONLY), 0)
             if redirect:
                 f = os.open(redirect, os.O_WRONLY | os.O_CREAT, 0o600)
                 os.dup2(f, 1)
                 os.dup2(f, 2)
             os.execvpe(shutil.which(args[0]), args, self.env())
+        early = bool(first)
         if first:
             os.set_blocking(fd, False)
             try:
@@ -112,7 +111,9 @@ class Base(unittest.TestCase):
             except BlockingIOError:
                 pass
             os.set_blocking(fd, True)
-        buf, asked, end = b"", False, time.time() + 60
+        # a name: answered with the code shown. A list: one function a question, given the code; None is Ctrl-D, past its end Enter
+        say = answer if isinstance(answer, list) else [lambda c: answer if answer is None else "%s %s" % (answer, c)]
+        buf, asked, end, at = b"", 0, time.time() + 60, 0
         while time.time() < end:
             if not select.select([fd], [], [], 0.5)[0]:
                 continue
@@ -123,11 +124,22 @@ class Base(unittest.TestCase):
             if not c:
                 break
             buf += c
-            if not asked and buf.endswith(b"anything else stops: "):
-                asked = True
-                if before:
+            m = None if len(buf) == at else re.search(rb"this code: (\S+)\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+            if m:
+                at += m.end()
+                if early:                        # an early line has answered this one already: it's the last one shown that waits
+                    more = re.search(rb"this code: \S+\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+                    if more or select.select([fd], [], [], 0.3)[0]:
+                        if not more:
+                            continue
+                        m = re.search(rb"this code: (\S+)\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+                        at += m.end()
+                if asked == 0 and before:
                     before()
-                os.write(fd, b"\x04" if answer is None else answer.encode() + b"\n")
+                a = say[asked](m.group(1).decode()) if asked < len(say) else ""
+                asked += 1
+                os.write(fd, b"\x04" if a is None else a.encode() if a.endswith("\x04") else a.encode() + b"\n")
+        asked = bool(asked)
         _, st = os.waitpid(pid, 0)
         os.close(fd)
         self.asked = asked
@@ -152,10 +164,10 @@ class InstallTests(Base):
 
     ARGS = property(lambda self: ["bash", INSTALL, "--dir", os.path.join(self.home, "my-ai-os")])
 
-    def test_account_is_shown_and_only_its_exact_name_is_a_yes(self):
+    def test_account_is_shown_and_the_name_alone_is_not_a_yes(self):
         self.add_stub("gh", STUB_GH)
-        for bad in ("", "y", "yes", "PAT", " pat", "pat ", "patx", "other", None):
-            code, out = self.sh_tty(self.ARGS, bad)
+        for bad in ("", "y", "yes", "pat", "other", None):
+            code, out = self.sh_tty(self.ARGS, [lambda c, bad=bad: bad] * 3)
             self.assertTrue(self.asked)
             self.assertIn("signed in on this computer: pat", out)
             self.assertIn("STOPPED", out)
@@ -176,122 +188,209 @@ class InstallTests(Base):
             self.assertIn("open a terminal yourself", p.stdout, how)
             self.stopped(p.returncode, p.stdout)
 
-    def flood(self, shell, size, unit=b"pat\n", answer=b"\n", sig=None):
-        """Type `size` bytes as fast as they are taken, from before the question on. Returns (code or -signal, output, asked,
-        was the terminal raw at some point, is it back as it was)."""
-        fd, slave = pty.openpty()          # we keep the terminal open ourselves, to see how it is left
-        pid = os.fork()
-        if pid == 0:
-            os.setsid()
-            fcntl.ioctl(slave, termios.TIOCSCTTY, 0)
-            for n in (0, 1, 2):
-                os.dup2(slave, n)
-            os.chdir(self.tmp)
-            os.execve(shutil.which(shell), [shell] + self.ARGS[1:], self.env())
-        flags = lambda: termios.tcgetattr(slave)[3] & (termios.ECHO | termios.ICANON)
-        was, stop = flags(), threading.Event()
-
-        def typing():
-            left = b"\n\n\n" + unit * ((size or 0) // len(unit))
-            while left and not stop.is_set():
-                if select.select([], [fd], [], 0.05)[1]:
-                    try:
-                        left = left[os.write(fd, left[:1024]):] or (unit * 1024 if size is None else b"")     # None: never stops
-                    except OSError:
-                        return
-        th = threading.Thread(target=typing, daemon=True)
-        th.start()
-        buf, asked, raw, sent, status, end = b"", False, False, False, None, time.time() + 25
-        while time.time() < end:
-            if flags() != was:
-                raw = True
-                if sig and not sent:
-                    sent = True
-                    os.write(fd, b"\x03") if sig == "Ctrl-C" else os.kill(pid, sig)
-            if select.select([fd], [], [], 0.005)[0]:
-                try:
-                    buf += os.read(fd, 65536)
-                except OSError:
-                    pass
-            if not asked and buf.rstrip(b" ").endswith(b"anything else stops:"):
-                asked = True
-                os.write(fd, answer)
-            p, st = os.waitpid(pid, os.WNOHANG)
-            if p:
-                status = os.WEXITSTATUS(st) if os.WIFEXITED(st) else -os.WTERMSIG(st)
-                break
-        else:
-            os.kill(pid, signal.SIGKILL)
-            os.waitpid(pid, 0)
-        stop.set()
-        th.join(2)
-        while select.select([fd], [], [], 0.05)[0]:
-            try:
-                c = os.read(fd, 65536)
-            except OSError:
-                break
-            if not c:
-                break
-            buf += c
-        back = flags() == was
-        os.close(slave)
-        os.close(fd)
-        return status, buf.decode("utf-8", "replace").replace("\r\n", "\n"), asked, raw, back
-
     SHELLS = [s for s in ("bash", "dash") if shutil.which(s)]
 
-    def test_account_more_typed_than_one_read_takes_is_still_thrown_away(self):
-        self.add_stub("gh", STUB_GH)
-        for shell in self.SHELLS:
-            code, out, asked, raw, back = self.flood(shell, 40000)
-            self.assertTrue(asked and raw and back, (shell, code, asked, raw, back, out[-300:]))
-            self.assertIn("STOPPED", out)
-            self.stopped(code, out)
+    def codes(self, out):
+        return re.findall(r"this code: (\S+)", out)
 
-    def test_account_input_that_does_not_stop_is_never_a_yes(self):
+    def test_account_only_the_exact_name_and_this_code_are_a_yes(self):
+        self.add_stub("gh", STUB_GH)
+        wrong = (lambda c: "pat", lambda c: c, lambda c: "pat" + c, lambda c: "pat  " + c, lambda c: " pat " + c, lambda c: "pat " + c + " ",
+                 lambda c: "PAT " + c, lambda c: "Pat " + c, lambda c: "patx " + c, lambda c: "pat x " + c, lambda c: "pat " + c[:3], lambda c: "pat " + c + "A",
+                 lambda c: "pat " + c[::-1] + "Z", lambda c: "pat " + c[:3] + ("A" if c[3] != "A" else "B"), lambda c: "pat " + ("A" if c[0] != "A" else "B") + c[1:], lambda c: "pat ****", lambda c: "pat ????", lambda c: "* " + c, lambda c: "pat\t" + c, lambda c: "pat ", lambda c: " " + c, lambda c: "-n " + c)
+        for shell in self.SHELLS:
+            for k in range(0, len(wrong), 3):
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], list(wrong[k:k + 3]) + [lambda c: "x"] * 3)
+                self.stopped(code, out)
+                self.assertEqual(len(self.codes(out)), 3, out)
+                self.assertIn("STOPPED. Nothing was made", out)
+
+    def test_account_the_code_in_any_case_and_on_any_of_three_tries(self):
+        self.add_stub("gh", STUB_GH)
+        n = 0
+        for shell in self.SHELLS:
+            for say in (lambda c: "pat " + c, lambda c: "pat " + c.lower(), lambda c: "pat " + c[:2].lower() + c[2:]):
+                for before in (0, 1, 2):
+                    n += 1
+                    code, out = self.sh_tty([shutil.which(shell), INSTALL, "--dir", os.path.join(self.home, "os%d" % n)], [lambda c: ""] * before + [say])
+                    self.assertEqual(code, 0, (shell, before, out))
+                    self.assertEqual(len(self.codes(out)), before + 1)
+                    self.reset_remote()
+
+    def reset_remote(self):
+        self.remote = os.path.join(self.tmp, "remote-%d.git" % len(os.listdir(self.tmp)))
+        git_init(self.remote, bare=True)
+
+    def test_account_an_old_code_is_no_good_for_a_new_question(self):
         self.add_stub("gh", STUB_GH)
         for shell in self.SHELLS:
-            for size in (300000, None):
-                code, out, asked, raw, back = self.flood(shell, size, answer=b"pat\n")
-                self.assertIsNotNone(code, "still reading after 25 s")
-                self.assertFalse(asked, (shell, size))
-                self.assertTrue(raw and back, (shell, raw, back))
-                self.assertIn("STOPPED. Something keeps typing", out)
+            seen = []
+            old = lambda c: (seen.append(c), "pat " + (seen[0] if len(seen) > 1 else "ZZZZ9"))[1]
+            code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], [old, old, old])
+            self.stopped(code, out)
+            self.assertEqual(len(set(self.codes(out))), 3, "four letters of 31 three times: 1 in 300000 that two are alike")
+
+    def test_account_codes_have_no_look_alikes_and_are_not_predictable(self):
+        with open(INSTALL) as fh:
+            part = re.search(r"^CODE_CHARS=.*\nnew_code\(\) .*$", fh.read(), re.M).group(0)
+        for shell in self.SHELLS:
+            out = subprocess.run([shell, "-c", part + "; for i in $(seq 400); do new_code; done"], capture_output=True, text=True).stdout.split()
+            self.assertEqual(len(out), 400)
+            self.assertGreater(len(set(out)), 390)
+            self.assertEqual(set("".join(out)), set("ABCDEFGHJKMNPQRSTUVWXYZ23456789"))
+            self.assertEqual({len(c) for c in out}, {4})
+
+    def test_account_no_code_no_question(self):
+        self.add_stub("gh", STUB_GH)
+        for tool in ("dd", "tr", "cut"):
+            for how in ("#!/bin/sh\nexit 1\n", "#!/bin/sh\necho\n", "#!/bin/sh\necho abcd\n", "#!/bin/sh\nprintf AB\n"):
+                write_exe(os.path.join(self.stubs, tool), how)
+                for shell in self.SHELLS:
+                    code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:])
+                    self.assertFalse(self.asked, (tool, how, shell, out))
+                    self.assertIn("STOPPED. I can't make a code", out)
+                    self.stopped(code, out)
+            os.unlink(os.path.join(self.stubs, tool))
+
+    def test_account_the_code_is_on_the_terminal_and_nowhere_else(self):
+        self.add_stub("gh", STUB_GH)
+        write_exe(os.path.join(self.stubs, "printenv-all"), "#!/bin/sh\nenv\n")
+        for shell in self.SHELLS:
+            log = os.path.join(self.tmp, "out-" + shell)
+            code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], [lambda c: "", lambda c: "no"], redirect=log)
+            c = self.codes(out)
+            self.assertEqual(len(c), 3, out)
+            with open(log) as fh:
+                text = fh.read() + self.calls()
+            self.assertIn("STOPPED", text)
+            for x in c:
+                self.assertNotIn(x, text)
+        with open(INSTALL) as fh:
+            s = fh.read()
+        for line in s.splitlines():
+            if re.search(r"\$\{?_code", line) and "printf" in line:
+                self.assertIn(">/dev/tty", line)
+        self.assertEqual(s.count("unset _code _said _ans"), 2)      # before the first question, and after each answer
+        self.assertNotIn("export _code", s)
+
+    def test_account_the_code_is_not_handed_to_the_programs_it_starts(self):
+        # a variable of that name that somebody exported would carry it into every program's environment
+        self.add_stub("gh", STUB_GH)
+        seen = os.path.join(self.tmp, "seen")
+        for tool in ("tr", "cut", "dd"):
+            real = shutil.which(tool)
+            write_exe(os.path.join(self.stubs, tool), '#!/bin/sh\n/usr/bin/env >> "%s"\necho "$0 $*" >> "%s"\nexec %s "$@"\n' % (seen, seen, real))
+        self.env_extra.update({"_code": "x", "_said": "x", "_ans": "x"})
+        for n, shell in enumerate(self.SHELLS):
+            code, out = self.sh_tty([shutil.which(shell), INSTALL, "--dir", os.path.join(self.home, "h%d" % n)], [lambda c: "", lambda c: "pat " + c])
+            self.assertEqual(code, 0, out)
+            with open(seen) as fh:
+                text = fh.read()
+            for c in self.codes(out):
+                self.assertNotIn(c, text.replace("ABCDEFGHJKMNPQRSTUVWXYZ23456789", "").replace("ABCDEFGHJKMNPQRSTUVWXYZ", ""))
+            self.reset_remote()
+
+    def test_account_what_was_typed_before_is_only_wrong_answers(self):
+        self.add_stub("gh", STUB_GH)
+        for first in (b"pat\npat\npat\n", b"pat AAAA\n" * 3, b"\n" * 4095 + b"pat\n", b"x" * 4000 + b"\npat\n\n", b"pat\n" * 900):
+            for shell in self.SHELLS:
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], [lambda c: "no"] * 3, first=first)
+                self.assertIn("STOPPED", out)
                 self.stopped(code, out)
 
-    def test_account_a_signal_while_it_clears_puts_the_terminal_back(self):
+    def test_account_the_answer_comes_from_the_terminal_whatever_stdin_is(self):
+        self.add_stub("gh", STUB_GH)
+        f = os.path.join(self.tmp, "answers")
+        with open(f, "w") as fh:
+            fh.write("pat\n" * 50)
+        for n, shell in enumerate(self.SHELLS):
+            for m, i in enumerate((f, os.devnull)):
+                code, out = self.sh_tty([shutil.which(shell), INSTALL, "--dir", os.path.join(self.home, "s%d%d" % (n, m))], "pat", stdin=i)
+                self.assertEqual(code, 0, (shell, i, out))
+                self.reset_remote()
+
+    def test_account_a_name_that_is_the_code_is_not_both(self):
+        self.add_stub("gh", STUB_GH)
+        write_exe(os.path.join(self.stubs, "dd"), "#!/bin/sh\necho AB2C\n")
+        self.user("42\tAB2C\n")
+        for n, shell in enumerate(self.SHELLS):
+            open(self.log, "w").close()
+            code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], [lambda c: "AB2C"] * 3)
+            self.stopped(code, out)
+            self.assertEqual(self.codes(out), ["AB2C"] * 3)
+            code, out = self.sh_tty([shutil.which(shell), INSTALL, "--dir", os.path.join(self.home, "n%d" % n)], [lambda c: "AB2C ab2c"])
+            self.assertEqual(code, 0, out)
+            self.reset_remote()
+
+    def test_account_one_early_line_uses_one_try(self):
+        self.add_stub("gh", STUB_GH)
+        for n, shell in enumerate(self.SHELLS):
+            code, out = self.sh_tty([shutil.which(shell), INSTALL, "--dir", os.path.join(self.home, "e%d" % n)], "pat", first=b"\n")
+            self.assertEqual(code, 0, out)
+            self.reset_remote()
+
+    def test_account_input_that_does_not_stop_is_three_wrong_answers(self):
         self.add_stub("gh", STUB_GH)
         for shell in self.SHELLS:
-            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP, "Ctrl-C"):
-                for size in (0, 100000):
-                    code, out, asked, raw, back = self.flood(shell, size, sig=sig)
-                    self.assertTrue(raw, (shell, sig, size))
-                    self.assertTrue(back, (shell, sig, size))
-                    self.assertFalse(asked, (shell, sig, size))
-                    self.assertNotEqual(code, 0, (shell, sig, size))
-                    self.assertIsNotNone(code, (shell, sig, size))
-                    self.assertNotIn("repo create", self.calls())
+            for unit in (b"pat\n", b"\n", b"pat ABCD\n"):
+                pid, fd = pty.fork()
+                if pid == 0:
+                    os.chdir(self.tmp)
+                    os.execve(shutil.which(shell), [shell] + self.ARGS[1:], self.env())
+                os.set_blocking(fd, False)
+                buf, end, st = b"", time.time() + 25, None
+                while time.time() < end and st is None:
+                    try:
+                        os.write(fd, unit * 50)
+                    except (BlockingIOError, OSError):
+                        pass
+                    try:
+                        buf += os.read(fd, 65536)
+                    except (BlockingIOError, OSError):
+                        time.sleep(0.005)
+                    p, x = os.waitpid(pid, os.WNOHANG)
+                    st = x if p else None
+                if st is None:
+                    os.kill(pid, 9)
+                    os.waitpid(pid, 0)
+                os.close(fd)
+                self.assertEqual(st, 256, (shell, unit, buf[-300:]))
+                self.assertNotIn("repo create", self.calls())
 
-    def test_account_the_signal_handling_is_taken_off_again(self):
-        # after the question a Ctrl-C is the shell's own again: it ends the script and not with our handler's code
+    def test_account_the_end_of_input_stops_at_once(self):
         self.add_stub("gh", STUB_GH)
-        pid, fd = pty.fork()
-        if pid == 0:
-            os.chdir(self.tmp)
-            os.execve(shutil.which("bash"), self.ARGS, self.env())
-        buf, end = b"", time.time() + 30
-        while time.time() < end and not buf.endswith(b"anything else stops: "):
-            if select.select([fd], [], [], 0.2)[0]:
-                buf += os.read(fd, 4096)
-        os.kill(pid, signal.SIGTERM)
-        for _ in range(100):
-            p, st = os.waitpid(pid, os.WNOHANG)
-            if p:
-                break
-            time.sleep(0.05)
-        os.close(fd)
-        self.assertTrue(p and os.WIFSIGNALED(st) and os.WTERMSIG(st) == signal.SIGTERM, st if p else "still running")
-        self.assertNotIn("repo create", self.calls())
+        for shell in self.SHELLS:
+            for end in (lambda c: None, lambda c: "pat " + c + "\x04\x04"):      # the right answer without its Enter is no answer
+                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], [end])
+                self.stopped(code, out)
+                self.assertEqual(len(self.codes(out)), 1, out)
+
+    def test_account_a_ctrl_c_at_the_question_ends_it(self):
+        self.add_stub("gh", STUB_GH)
+        for shell in self.SHELLS:
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.chdir(self.tmp)
+                os.execve(shutil.which(shell), [shell] + self.ARGS[1:], self.env())
+            buf, end = b"", time.time() + 30
+            while time.time() < end and not buf.endswith(b"is a no): "):
+                if select.select([fd], [], [], 0.2)[0]:
+                    buf += os.read(fd, 4096)
+            os.write(fd, b"\x03")
+            for _ in range(100):
+                p, st = os.waitpid(pid, os.WNOHANG)
+                if p:
+                    break
+                time.sleep(0.05)
+            os.close(fd)
+            self.assertTrue(p and st != 0, (shell, st if p else "still running"))
+            self.assertNotIn("repo create", self.calls())
+
+    def test_account_the_script_never_touches_the_terminals_modes_or_signals(self):
+        with open(INSTALL) as fh:
+            code = "\n".join(line for line in fh.read().splitlines() if not line.strip().startswith("#"))
+        for word in ("stty", "trap "):
+            self.assertNotIn(word, code)
 
     def test_help_shows_the_whole_header_and_nothing_after_it(self):
         for shell in self.SHELLS:
@@ -307,34 +406,11 @@ class InstallTests(Base):
             self.assertIn("--dry-run         change nothing; say what would happen", out)
             self.assertNotIn("GH_HOST", out)
 
-    def test_account_without_the_tools_to_clear_the_terminal_it_does_not_ask(self):
-        self.add_stub("gh", STUB_GH)
-        for tool in ("stty", "dd", "wc"):
-            for shell in self.SHELLS:
-                os.rename(os.path.join(self.core, tool), os.path.join(self.tmp, tool))
-                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], "pat", first=b"pat\npat\n")
-                os.rename(os.path.join(self.tmp, tool), os.path.join(self.core, tool))
-                self.assertFalse(self.asked, (tool, shell))
-                self.assertIn("STOPPED. I can't clear", out, (tool, shell))
-                self.stopped(code, out)
-
     def test_account_a_name_piped_in_is_not_the_person(self):
         self.add_stub("gh", STUB_GH)
         code, out = self.sh_tty(["bash", "-c", 'printf "pat\\npat\\n" | bash "$@"', "x"] + self.ARGS[1:], "")
         self.assertTrue(self.asked)
         self.stopped(code, out)
-
-    def test_account_typed_or_pasted_before_the_question_does_not_count(self):
-        self.add_stub("gh", STUB_GH)
-        for first in (b"pat\npat\npat\n", b"\n" * 4095 + b"pat\n", b"\n" * 600 + b"pat\n" * 600, b"\n", b"x" * 4000 + b"\npat\n"):
-            for shell in ("bash", "dash"):
-                if not shutil.which(shell):
-                    continue
-                self.user("42\tpat\n")
-                code, out = self.sh_tty([shutil.which(shell)] + self.ARGS[1:], "", first=first)
-                self.assertTrue(self.asked, (shell, first[:6], out))
-                self.assertIn("STOPPED", out)
-                self.stopped(code, out)
 
     def test_account_question_is_seen_when_output_is_redirected(self):
         self.add_stub("gh", STUB_GH)
@@ -440,6 +516,10 @@ class InstallTests(Base):
                 self.assertIn(part, out)
             self.assertNotIn("repo create", self.calls())
             self.assertFalse(os.path.exists(os.path.join(self.home, "my-ai-os")))
+
+    def test_account_dry_run_says_what_a_real_run_asks(self):
+        self.add_stub("gh", STUB_GH)
+        self.assertIn("would ask you to type that name and a code before making anything", self.sh(self.ARGS + ["--dry-run"])[1])
 
     def test_account_dry_run_signed_in_but_no_account_does_not_say_signed_out(self):
         self.add_stub("gh", STUB_GH)

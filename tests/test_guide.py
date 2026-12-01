@@ -119,14 +119,17 @@ class Base(unittest.TestCase):
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, start_new_session=True)
         return p.returncode, p.stdout.decode()
 
-    def tty(self, kind, answer, first=b"", before_answer=None):
+    def tty(self, kind, answer, first=b"", before_answer=None, stdin=None):
         pid, fd = pty.fork()
         if pid == 0:
             os.chdir(self.repo)
+            if stdin:
+                os.dup2(os.open(stdin, os.O_RDONLY), 0)
             os.execve(sys.executable, [sys.executable, "tools/guide", "account", kind], self.env)
         if first:
             os.write(fd, first)
-        buf, sent, end = b"", False, time.time() + 30
+        say = answer if isinstance(answer, list) else [lambda c: answer if answer is None else "%s %s" % (answer, c)]
+        buf, n, at, end = b"", 0, 0, time.time() + 30
         while time.time() < end:
             if select.select([fd], [], [], 0.2)[0]:
                 try:
@@ -136,11 +139,21 @@ class Base(unittest.TestCase):
                 if not c:
                     break
                 buf += c
-                if not sent and buf.endswith(b"anything else stops: "):
-                    sent = True
-                    if before_answer:
+                m = re.search(rb"this code: (\S+)\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+                if m:
+                    at += m.end()
+                    if first:                        # an early line has answered this one already: it's the last one shown that waits
+                        more = re.search(rb"this code: \S+\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+                        if more or select.select([fd], [], [], 0.3)[0]:
+                            if not more:
+                                continue
+                            m = re.search(rb"this code: (\S+)\r?\n(?:(?!this code).)*is a no\): ", buf[at:], re.S)
+                            at += m.end()
+                    if n == 0 and before_answer:
                         before_answer()
-                    os.write(fd, b"\x04" if answer is None else answer.encode() + b"\n")
+                    a = say[n](m.group(1).decode()) if n < len(say) else ""
+                    n += 1
+                    os.write(fd, b"\x04" if a is None else a.encode() + b"\n")
         _, st = os.waitpid(pid, 0)
         os.close(fd)
         return os.WEXITSTATUS(st), buf.decode()
@@ -377,19 +390,78 @@ class Accounts(Base):
     def conf(self):
         return json.loads(self.read(G.CONFIRMED) or "{}")
 
-    def test_it_shows_the_account_asks_and_only_the_exact_name_is_a_yes(self):
+    def test_it_shows_the_account_asks_and_only_the_name_and_this_code_are_a_yes(self):
         for kind, good in (("github", "pat"), ("vault", "pat@example.test")):
-            for bad in ("", "yes", "y", good + "x", " " + good, good.upper(), None):
-                rc, o = self.tty(kind, bad)
-                self.assertNotEqual(rc, 0, (kind, bad))
+            for bad in (lambda c: "", lambda c: "yes", lambda c: good, lambda c: c, lambda c: good + c, lambda c: good + "  " + c, lambda c: " " + good + " " + c,
+                        lambda c: good.upper() + " " + c, lambda c: good + " " + c + " ", lambda c: good + " x " + c, lambda c: good + " " + c[:3], lambda c: good + " ????",
+                        lambda c: good + "x " + c, lambda c: " " + c, lambda c: None):
+                rc, o = self.tty(kind, [bad] * 3)
+                self.assertNotEqual(rc, 0, (kind, o))
                 self.assertIn(good, o)
                 self.assertNotIn(kind, self.conf())
-                if bad is not None:
-                    self.assertIn("STOPPED", o)
+                self.assertIn("STOPPED", o + ("STOPPED" if bad("AAAA") is None else ""))
+                self.assertEqual(len(re.findall("this code: ", o)), 1 if bad("AAAA") is None else 3)
+                if bad("AAAA") is not None:
                     self.assertIn("logout", o)
-            rc, o = self.tty(kind, good)
-            self.assertEqual(rc, 0, o)
-            self.assertIn(kind, self.conf())
+            for before in (0, 1, 2):
+                for say in (lambda c: good + " " + c, lambda c: good + " " + c.lower()):
+                    rc, o = self.tty(kind, [lambda c: ""] * before + [say])
+                    self.assertEqual(rc, 0, o)
+                    self.assertIn(kind, self.conf())
+                    self.tty(kind, [lambda c: "no"] * 3)
+                    self.assertNotIn(kind, self.conf())
+
+    def test_an_old_code_is_no_good_for_a_new_question_and_codes_have_no_look_alikes(self):
+        seen = []
+        rc, o = self.tty("github", [lambda c: (seen.append(c), "pat " + (seen[0] if len(seen) > 1 else "ZZZZ9"))[1]] * 3)
+        self.assertEqual((rc, self.conf(), len(set(seen))), (1, {}, 3), o)
+        many = [G.new_code() for _ in range(2000)]
+        self.assertEqual(set("".join(many)), set("ABCDEFGHJKMNPQRSTUVWXYZ23456789"))
+        self.assertEqual({len(c) for c in many}, {4})
+        self.assertGreater(len(set(many)), 1980)
+
+    def test_no_random_numbers_no_question(self):
+        from unittest import mock
+        for e in (OSError("x"), NotImplementedError("x")):
+            with mock.patch.object(G.secrets, "choice", side_effect=e), mock.patch.object(G, "ask_tty", side_effect=AssertionError("it asked")):
+                with self.assertRaises(G.Stop) as c:
+                    G.ask_yes("GitHub account", "pat", "pat")
+                self.assertIn("can't make a code", str(c.exception))
+
+    def test_the_code_is_on_the_terminal_and_not_in_the_note_or_the_output(self):
+        from unittest import mock
+        asked, said = [], []
+        with mock.patch.object(G, "ask_tty", lambda p: (asked.append(p), "pat " + p.rsplit("this code: ", 1)[1][:4])[1]), mock.patch.object(G, "out", lambda t="": said.append(str(t))):
+            self.assertIs(G.ask_yes("GitHub account", "pat", "pat"), True)
+        code = asked[0].rsplit("this code: ", 1)[1][:4]
+        self.assertNotIn(code, "".join(said))
+        rc, o = self.tty("github", "pat")
+        self.assertNotIn(re.search(r"this code: (\S+)", o).group(1), self.read(G.CONFIRMED))
+        with open(os.path.join(ROOT, "tools", "guide")) as fh:
+            self.assertNotIn("termios", fh.read())
+
+    def test_input_that_does_not_stop_is_three_wrong_answers(self):
+        for unit in (b"pat\n", b"\n", b"pat ABCD\n"):
+            pid, fd = pty.fork()
+            if pid == 0:
+                os.chdir(self.repo)
+                os.execve(sys.executable, [sys.executable, "tools/guide", "account", "github"], self.env)
+            os.set_blocking(fd, False)
+            buf, end, st = b"", time.time() + 25, None
+            while time.time() < end and st is None:
+                for f in (lambda: os.write(fd, unit * 50), lambda: os.read(fd, 65536)):
+                    try:
+                        x = f()
+                        buf += x if isinstance(x, bytes) else b""
+                    except OSError:
+                        time.sleep(0.002)
+                p, x = os.waitpid(pid, os.WNOHANG)
+                st = x if p else None
+            if st is None:
+                os.kill(pid, 9)
+                os.waitpid(pid, 0)
+            os.close(fd)
+            self.assertEqual((st, self.conf()), (256, {}), buf[-300:])
 
     def test_a_company_github_in_gh_host_is_never_the_one_asked_about_or_checked(self):
         self.env["GH_HOST"] = "ghe.company.test"
@@ -410,7 +482,7 @@ class Accounts(Base):
             for n in names:
                 self.env[n] = "TOKENVALUE-do-not-print"
             self.put("gh_user", "42\tpat\n")
-            outs = [self.tty("github", "no")[1]]
+            outs = [self.tty("github", [lambda c: "no"] * 3)[1]]
             self.assertEqual(self.tty("github", "pat")[0], 0)
             self.put("gh_user", "43\teve\n")
             outs += [self.check("2.1")[1] if self.check("1.1")[0] == 0 else ""]
@@ -424,7 +496,7 @@ class Accounts(Base):
                 self.assertTrue(found, o)
                 for f in found:
                     self.assertIn("--hostname github.com", f)
-            self.assertNotIn("is set", self.tty("vault", "no")[1])
+            self.assertNotIn("is set", self.tty("vault", [lambda c: "no"] * 3)[1])
 
     def test_without_a_terminal_nobody_can_say_yes(self):
         p = subprocess.run([sys.executable, "tools/guide", "account", "github"], cwd=self.repo, env=self.env, input=b"pat\npat\n",
@@ -434,13 +506,16 @@ class Accounts(Base):
         self.assertEqual(self.conf(), {})
 
     def test_an_answer_typed_before_the_question_does_not_count(self):
-        rc, o = self.tty("github", "", first=b"pat\npat\n")
-        self.assertEqual(rc, 1, o)
-        self.assertEqual(self.conf(), {})
+        for first in (b"pat\npat\npat\n", b"pat AAAA\n" * 3, b"pat\n" * 900, b"\n" * 4000):
+            rc, o = self.tty("github", [lambda c: "no"] * 3, first=first)
+            self.assertEqual(rc, 1, o)
+            self.assertEqual(self.conf(), {})
+        self.assertEqual(self.tty("github", "pat", stdin=os.devnull)[0], 0)        # the terminal, whatever stdin is
+        self.assertEqual(self.tty("github", "pat", first=b"\n")[0], 0)        # one early Enter is one try
 
     def test_a_no_takes_back_an_earlier_yes(self):
         self.tty("github", "pat")
-        self.tty("github", "no")
+        self.tty("github", [lambda c: "no"] * 3)
         self.assertEqual(self.conf(), {})
 
     def test_the_account_changing_while_it_asks_is_not_a_yes(self):
