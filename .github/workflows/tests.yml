@@ -10,6 +10,9 @@ permissions:
 
 jobs:
   run-tests:
+    # Only in the template's own repo. A repo made from it gets this file too, and these suites test the template as it ships:
+    # in a repo somebody uses they would fail, and spend its minutes.
+    if: github.repository == 'Built-Simple/ai-os'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -32,7 +35,6 @@ jobs:
       - name: Run every suite
         run: python tools/run-tests
       - name: No machine name or private address in our history
-        if: github.repository == 'Built-Simple/ai-os'
         env:
           EVENT: ${{ github.event_name }}
         run: |

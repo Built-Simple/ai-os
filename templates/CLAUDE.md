@@ -14,7 +14,7 @@ Hard lines (never cross, never route around):
 
 - No spending money without an approved budget.
 - No pretending to be <OWNER> to another person.
-- No secrets in chat, in git or in logs. Use a secret by name; never read its value.
+- No secrets in chat, in git or in logs. Never read a secret's value. If a job needs one and you have no tool that uses it unread, stop and put it on the owner's list.
 - A refused permission is not a puzzle. Stop and put it on the owner's list (`docs/needs-owner.md`).
 - Anything public or sent to another person is a draft first, until <OWNER> has said a kind of item may go straight out.
 

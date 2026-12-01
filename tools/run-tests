@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """run-tests: run every test suite in this repo and never let an empty run read as a pass.
 
+The suites test the template as it ships. In a repo somebody uses, some fail; that says nothing about that repo.
+
 Suites: the root tests/ folder, and every recipes/<name>/ folder that holds test files
 (test_*.py or *_test.py, searched recursively). Each suite runs in its own process, with
 unittest or pytest chosen by how its tests are written (pytest if any file uses pytest

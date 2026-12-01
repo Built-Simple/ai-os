@@ -17,4 +17,4 @@ Claude Code is the reference here; every other harness is preview until it has p
 rules loaded from the generated file, a tool call, a secret used by name without its value in the agent's context or
 logs, and a scheduled run. Which instruction file each harness reads is **to be confirmed** against that vendor's docs.
 
-Secrets never reach any harness: the agent asks a job or proxy to use a secret by name and sees only the result.
+Secrets should never reach any harness: a job or proxy uses the secret by name and the agent sees only the result. The template doesn't include one yet.
