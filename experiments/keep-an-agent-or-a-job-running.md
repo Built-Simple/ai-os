@@ -50,6 +50,14 @@ Of the last ten jobs in the log, six finished on the first try, one was started 
 
 Why, or good to know: The newest crashes came from prompts that made the agent want a shell command, which a run without a screen refuses by itself. A newer version of the tool changed nothing. Our notes don't say why five times are the same, so don't read them as the time the work took.
 
+## Put an agent's round of checks into one script, so it makes one call in place of six
+
+**Worked** (2026-10). Tool: A script of ours. Cost: free.
+
+One call of about 2 seconds gave all eight answers. Each was compared with its own command and nothing was missing. Later, with fifteen parts, it took 3.5 to 4 seconds and still missed nothing.
+
+Why, or good to know: Compared on quiet days. A crashed job or real new mail was not there to be found, so our notes call that part untested.
+
 ## Plan and dry-run an overnight batch of image and video models on one graphics card
 
 **Worked** (2026-10). Tool: Z-Image, LTX and Wan on one card. Cost: free programs.
@@ -57,6 +65,14 @@ Why, or good to know: The newest crashes came from prompts that made the agent w
 A dry run, with no model loaded, went through the normal case, too little memory, and running out of memory, and did the right thing each time. It had not yet run on the card.
 
 Why, or good to know: The earlier crash came from decoding a whole clip at once, about 26 GB. The changes: decode in tiles, one model per process, check the free memory before each item, one retry at most.
+
+## Let an agent find something in the settings of an Android phone
+
+**Partly worked** (2026-10). Tool: adb, uiautomator and a script of ours, on a Pixel 7a. Cost: free programs.
+
+It found the version number. The first run took 621 seconds and about 24 model calls, with one wrong tap. With a check of the screen before each tap, three later runs had no wrong tap, and the last took about 16 seconds. One of the three needed a picture of the screen read by hand.
+
+Why, or good to know: After a tap the list of what is on screen can be the old one for many seconds: check for a word only the new page has. The 16 seconds came from asking the phone for the version directly, without the screen, and only a few values can be had that way.
 
 ## Let a small agent leave questions in a folder for a stronger one to answer
 
@@ -74,6 +90,14 @@ The account's 2,000 free minutes a month ran out, almost all on checks for agent
 
 Why, or good to know: GitHub stops Actions at the limit.
 
+## Keep a home computer cool while it renders
+
+**Worked** (2026-10). Tool: A limit on processor speed and on graphics card power. Cost: free.
+
+Uncapped, the processor reaches 95 degrees C within ten seconds of a heavy load. Capped at 4.2 GHz it sits at about 61. Using fewer cores did nothing. A power limit took one graphics card from 81-83 degrees to 68.
+
+Why, or good to know: Those numbers are with working fans. The real fault that day was three cooler fans plugged into a graphics card, which nothing drives on Linux: their lights were on and they did not turn. Look at temperatures before the first heavy job, and print every fan sensor. The limits were lost at restart.
+
 ## Have an agent wake up on a schedule, do one task and stop
 
 **Partly worked** (2026-10). Tool: Hermes Agent, its own scheduler. Cost: not recorded.
@@ -89,6 +113,14 @@ Why, or good to know: Three searches of old sessions brought back 13,000 to 34,0
 Two messages were accepted through the daemon's own JSON-RPC address, /api/v1/rpc. Nobody read them on the phone to make sure.
 
 Why, or good to know: The addresses most examples use, /v1/about and /v2/send, belong to another program (a REST bridge) and gave 404. Ask the running program which one it is before writing to it.
+
+## Have a model write the next three small tasks for a goal
+
+**Worked** (2026-10). Tool: Antigravity CLI (agy) with gemini-3.8-flash, twice Claude Sonnet. Cost: not recorded.
+
+24 runs are in the log. In 22 the three tasks were filed, once only one of the three was good enough (one was already done, one was a repeat), and once nothing came out and another agent wrote them.
+
+Why, or good to know: Several runs crashed first and were started again: a run without a screen refuses a shell command, and one read a path that did not exist. Filed is not the same as useful, and nobody counted how many of the tasks helped.
 
 ## Choose between two sizes of the same local model for an agent
 

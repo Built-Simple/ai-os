@@ -34,6 +34,14 @@ It runs in a container of its own, on the home network only. A skill for the age
 
 Why, or good to know: Docker would not start in that kind of container, so it runs on Node.
 
+## Have a new agent find where the setup papers would leave it stuck
+
+**Worked** (2026-10). Tool: Antigravity CLI (agy), gemini-3.8-flash. Cost: not recorded.
+
+It read our own documents as a newcomer would and found a working order to read them in, pages that pointed at things that no longer exist, and one step nobody could get past: the papers say commit straight away, and the folder is read-only.
+
+Why, or good to know: It only read. It did not try the steps, so a page that looks right could still fail.
+
 ## Have a command-line agent read web pages
 
 **Partly worked** (2026-10). Tool: Antigravity CLI (agy) 1.4.12. Cost: not recorded.

@@ -378,5 +378,125 @@
   "what": "Of 229 check files on hand, 149 pass and 80 fail (65%). A video that fails cannot be approved by the normal command, and approval is tied to the exact file, so a new render must be approved again.",
   "why": "Some of the 229 belong to old versions that were replaced, so 65% is not a first-try rate, though our own table calls it that. Nobody counted how many failures were real faults, or what the script missed. A person still looks at six frames before saying yes.",
   "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Have a model write the next three small tasks for a goal",
+  "tool": "Antigravity CLI (agy) with gemini-3.8-flash, twice Claude Sonnet",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "24 runs are in the log. In 22 the three tasks were filed, once only one of the three was good enough (one was already done, one was a repeat), and once nothing came out and another agent wrote them.",
+  "why": "Several runs crashed first and were started again: a run without a screen refuses a shell command, and one read a path that did not exist. Filed is not the same as useful, and nobody counted how many of the tasks helped.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Turn still pictures into moving shots for four short story videos on your own card",
+  "tool": "Z-Image and Wan 2.2",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Four videos of 94 to 100 seconds came out and passed our script's checks. Two shots stayed as still pictures because their retries failed, and one was cut because its picture contradicted the words.",
+  "why": "With the words \"miniature diorama\" in the request, hands and props walked into 7 of one video's first 16 clips. Leaving the phrase out, and naming hands and intruding objects as unwanted, fixed all 7. Z-Image takes no list of unwanted things, so say what should be there.",
+  "cost": "free models"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Have a new agent find where the setup papers would leave it stuck",
+  "tool": "Antigravity CLI (agy), gemini-3.8-flash",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "It read our own documents as a newcomer would and found a working order to read them in, pages that pointed at things that no longer exist, and one step nobody could get past: the papers say commit straight away, and the folder is read-only.",
+  "why": "It only read. It did not try the steps, so a page that looks right could still fail.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Make an agent's runs shorter by not reading two big files every time",
+  "tool": "A script of ours",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "The middle run time was 16.1 minutes on 30 October and 8.1 on 12 November, and the task was closed on that. In between it had been 1.8, 2.1, 5.5, 15.8 and 12.6, and a week later 8.5.",
+  "why": "The number follows how busy the day was, so two days picked out prove nothing. The line of 12 November itself still lists long runs reading both files two to five times. Compare many days, or count the reads.",
+  "cost": "free"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Stop a text check from failing videos for words in old photos",
+  "tool": "A script of ours with OCR",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Words found inside real old photos no longer count as mistakes. Ten earlier videos scored again: 3 passed, up from 1.",
+  "why": "The other seven still failed, on faults of the AI pictures or garbled text in them, as they should. Only ten videos, all known beforehand.",
+  "cost": "free"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Render a few frames with Blender on the processor",
+  "tool": "Blender, 540x960, 48 samples, 48 frames",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "About 3.2 seconds a frame. It looked clean but plain. The graphics card did not start (OptiX error 7804).",
+  "why": "One test scene. A slow but sure way to begin. Our notes of that day don't say what the error came from.",
+  "cost": "free"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Give an agent one command to start a branch and one to open the pull request",
+  "tool": "A script of ours, git",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Two things went wrong. The branch was cut from an old copy of main, even right after a fetch. And adding everything left out a report whose name matched a line in .gitignore: the pull request opened without it.",
+  "why": "Ask the remote for its newest commit and start from that: done, and it worked in both cases tried. Why the fetch left the old copy was never found. Before finishing, look at what is really staged.",
+  "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Let an agent find something in the settings of an Android phone",
+  "tool": "adb, uiautomator and a script of ours, on a Pixel 7a",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "It found the version number. The first run took 621 seconds and about 24 model calls, with one wrong tap. With a check of the screen before each tap, three later runs had no wrong tap, and the last took about 16 seconds. One of the three needed a picture of the screen read by hand.",
+  "why": "After a tap the list of what is on screen can be the old one for many seconds: check for a word only the new page has. The 16 seconds came from asking the phone for the version directly, without the screen, and only a few values can be had that way.",
+  "cost": "free programs"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Test whether a chat agent can make a five-second video",
+  "tool": "Grok Bot",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "A clip came back that played for 5.03 seconds with no faults, and we logged the test as passed. The agent's own report says what it was: a stock photo, moved sideways with FFmpeg. No video was generated.",
+  "why": "We had asked only for a clip that plays. Say how it must be made, and read the report as well as the file. The report also says 1280x720 and the file was 960x540.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Test that a small model can answer permission questions for a run nobody watches",
+  "tool": "Claude Code 2.1.303 in auto mode, with Haiku 5.5",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "The run ended well in 6 seconds, printed OK and asked nothing, on two dates, and we logged it as proof. But the request was only to reply with OK, which needs no permission, so the small model may never have been asked anything.",
+  "why": "A test must contain the thing it tests: give it a command that has to be allowed and one that has to be refused. What it did show is that the setting starts.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Put an agent's round of checks into one script, so it makes one call in place of six",
+  "tool": "A script of ours",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "One call of about 2 seconds gave all eight answers. Each was compared with its own command and nothing was missing. Later, with fifteen parts, it took 3.5 to 4 seconds and still missed nothing.",
+  "why": "Compared on quiet days. A crashed job or real new mail was not there to be found, so our notes call that part untested.",
+  "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Keep a home computer cool while it renders",
+  "tool": "A limit on processor speed and on graphics card power",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Uncapped, the processor reaches 95 degrees C within ten seconds of a heavy load. Capped at 4.2 GHz it sits at about 61. Using fewer cores did nothing. A power limit took one graphics card from 81-83 degrees to 68.",
+  "why": "Those numbers are with working fans. The real fault that day was three cooler fans plugged into a graphics card, which nothing drives on Linux: their lights were on and they did not turn. Look at temperatures before the first heavy job, and print every fan sensor. The limits were lost at restart.",
+  "cost": "free"
  }
 ]

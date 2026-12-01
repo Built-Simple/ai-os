@@ -26,6 +26,14 @@ Hooks suit the log: a small plugin already fired on every tool result and wrote 
 
 Why, or good to know: The moment to check ("the worker says it is done") was not one of the program's events. Nothing was built; this was a study of the installed program.
 
+## Give an agent one command to start a branch and one to open the pull request
+
+**Partly worked** (2026-10). Tool: A script of ours, git. Cost: free.
+
+Two things went wrong. The branch was cut from an old copy of main, even right after a fetch. And adding everything left out a report whose name matched a line in .gitignore: the pull request opened without it.
+
+Why, or good to know: Ask the remote for its newest commit and start from that: done, and it worked in both cases tried. Why the fetch left the old copy was never found. Before finishing, look at what is really staged.
+
 ## Give a command-line agent a short list of what it may run, in place of "skip all permissions"
 
 **Partly worked** (2026-10). Tool: Antigravity CLI (agy). Cost: not recorded.
