@@ -34,6 +34,14 @@ The checklist said no, as it should: four of its five points could not be shown.
 
 Why, or good to know: A verdict and its reason can contradict each other, so read both. The reviewer had also been given only part of the change, because the worker could not save the whole of it.
 
+## Stop a text check from failing videos for words in old photos
+
+**Partly worked** (2026-10). Tool: A script of ours with OCR. Cost: free.
+
+Words found inside real old photos no longer count as mistakes. Ten earlier videos scored again: 3 passed, up from 1.
+
+Why, or good to know: The other seven still failed, on faults of the AI pictures or garbled text in them, as they should. Only ten videos, all known beforehand.
+
 ## Prove that a Python web app installs and passes its tests on a clean machine
 
 **Worked** (2026-09). Tool: GitHub Actions, pytest; passlib 1.7.4, bcrypt 3.2.2. Cost: not recorded.

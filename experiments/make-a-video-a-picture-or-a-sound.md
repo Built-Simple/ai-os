@@ -26,6 +26,22 @@ Why, or good to know: The owner judged that the disconnected AI clips weren't wo
 
 Why, or good to know: Small numbers, different subjects, no controlled test. 16 to 30 seconds had only two videos, so it says nothing.
 
+## Turn still pictures into moving shots for four short story videos on your own card
+
+**Worked** (2026-10). Tool: Z-Image and Wan 2.2. Cost: free models.
+
+Four videos of 94 to 100 seconds came out and passed our script's checks. Two shots stayed as still pictures because their retries failed, and one was cut because its picture contradicted the words.
+
+Why, or good to know: With the words "miniature diorama" in the request, hands and props walked into 7 of one video's first 16 clips. Leaving the phrase out, and naming hands and intruding objects as unwanted, fixed all 7. Z-Image takes no list of unwanted things, so say what should be there.
+
+## Render a few frames with Blender on the processor
+
+**Partly worked** (2026-10). Tool: Blender, 540x960, 48 samples, 48 frames. Cost: free.
+
+About 3.2 seconds a frame. It looked clean but plain. The graphics card did not start (OptiX error 7804).
+
+Why, or good to know: One test scene. A slow but sure way to begin. Our notes of that day don't say what the error came from.
+
 ## Make sound effects with a local model
 
 **Didn't work** (2026-10). Tool: AudioGen. Cost: free program.
