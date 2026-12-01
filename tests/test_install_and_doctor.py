@@ -488,6 +488,63 @@ class InstallTests(Base):
         out = self.sh(self.ARGS)[1]
         self.assertIn("not the gh that Debian or Ubuntu packages", out)
 
+    def test_account_functions_from_the_environment_do_not_make_the_code_or_the_answer(self):
+        # bash imports them: dd(){ printf AAAAAAAA; }; export -f dd   and "pat AAAA" typed ahead was a yes nobody read
+        self.add_stub("gh", STUB_GH)
+        body = {"dd": "printf AAAAAAAA", "tr": "printf AAAA", "cut": "printf AAAA", "printf": "builtin printf AAAA", "read": "_ans='pat AAAA'", "new_code": "printf AAAA", "[": "return 0", "test": "return 0"}
+        for n in ['dd', 'tr', 'cut', 'printf', 'read', '[', 'test', 'unset', 'builtin', 'command', 'compgen', 'echo', 'exit', 'local', 'gh', 'git', 'head', 'say', 'confirm_account', 'new_code', 'break', ':']:
+            for mark in (body.get(n, "return 0"), "/usr/bin/env touch '%s/ran'; %s" % (self.tmp, body.get(n, "return 0"))):
+                for opts in ([], ["--posix"]):
+                    self.env_extra = {"BASH_FUNC_%s%%%%" % n: "() { %s; }" % mark}
+                    open(self.log, "w").close()
+                    code, out = self.sh_tty(["bash"] + opts + self.ARGS[1:], [lambda c: "no"] * 3, first=b"pat AAAA\n" * 3)
+                    if opts and n in ("unset", "exit", "break", ":"):      # bash --posix itself won't start with such a function
+                        self.assertNotIn(code, (0, None), n)
+                        self.assertNotIn("repo create", self.calls())
+                    else:
+                        self.stopped(code, out)
+                    self.assertFalse(os.path.exists(os.path.join(self.tmp, "ran")), (n, opts))
+                    self.assertNotIn("this code: AAAA", out, (n, opts))
+
+    def test_account_functions_are_dropped_and_a_normal_run_still_works(self):
+        self.add_stub("gh", STUB_GH)
+        self.env_extra = {"BASH_FUNC_dd%%": "() { printf AAAAAAAA; }", "BASH_FUNC_module%%": "() { echo mine; }"}
+        for n, how in enumerate((["bash"], ["bash", "--posix"], ["sh"], ["dash"])):
+            if shutil.which(how[0]):
+                self.env_extra["BASH_FUNC_unset%%"] = "() { :; }" if how == ["bash"] else None
+                code, out = self.sh_tty(how + [INSTALL, "--dir", os.path.join(self.home, "f%d" % n)], "pat")
+                self.assertEqual(code, 0, (how, out))
+                self.reset_remote()
+
+    def test_account_functions_that_cover_for_each_other_are_dropped_too(self):
+        # dd makes a known code, and unset, compgen and the rest are functions that would keep it there
+        self.add_stub("gh", STUB_GH)
+        cover = {n: "return 0" for n in ("unset", "compgen", "builtin", "command", "declare", "set", "exit", "export")}
+        cover["dd"] = "printf AAAAAAAA"
+        for k in range(2):
+            self.env_extra = {"BASH_FUNC_%s%%%%" % n: "() { %s; }" % b for n, b in cover.items()}
+            if k:
+                e = os.path.join(self.tmp, "bashenv")
+                with open(e, "w") as fh:
+                    fh.write("".join("%s() { %s; }\n" % x for x in cover.items()))
+                self.env_extra = {"BASH_ENV": e}
+            open(self.log, "w").close()
+            code, out = self.sh_tty(self.ARGS, [lambda c: "no"] * 3, first=b"pat AAAA\n" * 3)
+            self.stopped(code, out)
+            self.assertNotIn("this code: AAAA", out)
+
+    def test_account_a_function_that_cannot_be_dropped_stops(self):
+        self.add_stub("gh", STUB_GH)
+        for f in ("dd", "compgen", "module"):
+            e = os.path.join(self.tmp, "bashenv")
+            with open(e, "w") as fh:
+                fh.write("%s() { printf AAAAAAAA; }\nreadonly -f %s\nalias unset=true\nshopt -s expand_aliases\n" % (f, f))
+            self.env_extra = {"BASH_ENV": e}
+            code, out = self.sh_tty(self.ARGS, [lambda c: "no"] * 3, first=b"pat AAAA\n" * 3)
+            self.assertNotEqual(code, 0, f)
+            self.assertIn("can't be put aside", out, f)
+            self.assertNotIn("repo create", self.calls())
+
     def test_account_tracing_does_not_show_the_code(self):
         self.add_stub("gh", STUB_GH)
         for how, extra in ((["bash", "-x"], {}), (["bash"], {"SHELLOPTS": "xtrace"}), (["dash", "-x"], {}), (["bash", "--posix", "-x"], {}), (["bash", "-xv"], {})):

@@ -17,6 +17,21 @@
 #   --template X      the template to copy (default: Built-Simple/ai-os)
 #   --dry-run         change nothing; say what would happen
 
+# bash takes functions from its environment, and one called dd, printf or read would do the work here in their place (it
+# could make the account question's code a known one). Drop them all before anything else. In posix mode nothing can stand
+# in front of unset; the backslash keeps an alias out. One that can't be dropped: stop. (dash takes none.)
+# shellcheck disable=SC3028,SC3044  # only bash gets in here
+case "${BASH_VERSION:-}" in ?*)
+  case ":${SHELLOPTS:-}:" in *:posix:*) _posix=1 ;; *) _posix="" ;; esac
+  POSIXLY_CORRECT=1
+  _why="STOPPED. A function in this terminal's environment can't be put aside. Nothing was made. Open a new terminal and run this again"
+  \unset _none
+  \unset -f compgen 2>/dev/null || : "${_none:?$_why}"
+  for _f in $(\compgen -A function); do \unset -f "$_f" 2>/dev/null || : "${_none:?$_why}"; done
+  case "$_posix" in "") \unset POSIXLY_CORRECT ;; esac
+  \unset _posix _why _f ;;
+esac
+
 # gh talks to whatever GH_HOST names (a company GitHub, say). Everything here is about github.com.
 GH_HOST=github.com; export GH_HOST
 SIGNED=0
