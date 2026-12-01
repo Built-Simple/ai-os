@@ -40,6 +40,7 @@ method; nobody's files are in it.
 - `install.sh` and `tools/aios-doctor` - the one install command, and a plain-words health check.
 - `workflows/` - starter workflows: none is ready yet. Five are in `not-ready-yet/`, each with a Proof that says what went wrong.
 - `tools/run-tests` - runs every test suite (root `tests/` and each recipe) and fails on an empty run, an all-skipped run, or a missing runner or package. Run it before you open a PR to this repo (first `python3 -m pip install pytest` and each `recipes/*/requirements.txt`; without them it fails and names the package). The suites test the template as it ships: in your own repo, once you use it, some will fail, and that says nothing about your repo (`tools/aios-doctor` is the check for that).
+- `experiments/` - things we tried and what happened, the failures too, grouped by what you want to do. Written by `tools/build-experiments` from one data file.
 - `tool-library/` - every tool we tried, with the verdict (keep, maybe, dropped) and what we learned, dropped ones included. Start at `tool-library/index.md`.
 - `connectors.md` - pointers to install the tools you will want, with links to
   their own docs. Nothing is copied.

@@ -1,0 +1,222 @@
+[
+ {
+  "group": "Check work before it goes out",
+  "job": "Prove that a Python web app installs and passes its tests on a clean machine",
+  "tool": "GitHub Actions, pytest; passlib 1.7.4, bcrypt 3.2.2",
+  "outcome": "worked",
+  "date": "2026-09",
+  "what": "The tests went green, and the clean install showed what the running server had hidden: five packages missing from the requirements, and bcrypt not pinned.",
+  "why": "passlib 1.7.4 reaches into bcrypt in a way that changed in bcrypt 4.1, so on a clean install every password hash failed. The running server had 3.2.2, so nobody knew.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Make short vertical clips by rendering a 3D scene from a script, with no AI video",
+  "tool": "Blender",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The second test clip was good enough to set the bar: one object, glass, rim light, shallow focus, a slow push-in. Not finished: it still needed an HDRI light, a real material, glare that does not wash out the subject, and sound.",
+  "why": "Render to numbered pictures and join them after; one bad frame in a straight-to-video render wastes the whole run.",
+  "cost": "free program"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Have an agent wake up on a schedule, do one task and stop",
+  "tool": "Hermes Agent, its own scheduler",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The first full run did its task correctly, then started a second one in the same run and was cut off. After two rules were added to the prompt, the next run saw that another session was on the task and stopped after three calls.",
+  "why": "Three searches of old sessions brought back 13,000 to 34,000 characters each and filled its memory. \"One task, then stop\" had to be said outright.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Give an agent new skills",
+  "job": "Add ready-made skill files to a coding agent after checking them",
+  "tool": "Three.js skills (CloudAI-X/threejs-skills) for Claude Code",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The audit was clean: text files only, nothing that runs. The check against the official migration guide found old advice in them (uv2 for uv1, PostProcessing for RenderPipeline, RGBELoader for HDRLoader). The agent was refused when it tried to copy them into place, and stopped there. With the owner's approval they were put in the same day.",
+  "why": "The skills said they were checked against r160 and up; three.js was at r187.",
+  "cost": "free"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Use an agent program's hooks to check that work is really done, and to keep a log of every action",
+  "tool": "Hermes Agent plugins",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Hooks suit the log: a small plugin already fired on every tool result and wrote a line to a file. They do not suit the check, because workers were started by scripts and the program never saw those starts.",
+  "why": "The moment to check (\"the worker says it is done\") was not one of the program's events. Nothing was built; this was a study of the installed program.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Give old photos a gentle 3D movement",
+  "tool": "Depth Anything V2 Small",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "It runs on an ordinary processor, once per photo, and looks good on archive pictures.",
+  "why": "The near part moves as usual and the far part lags a little, so faces and buildings do not bend.",
+  "cost": "free (Apache 2.0)"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Keep checks and merges going when the free GitHub Actions minutes are used up",
+  "tool": "A timer on a computer of our own, in place of GitHub Actions",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "The account's 2,000 free minutes a month ran out, almost all on checks for agents' pull requests. A timer now applies the same rules: text files in named folders only, at most 600 changed lines, no conflict, the docs check passes.",
+  "why": "GitHub stops Actions at the limit.",
+  "cost": "free"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Run a video channel on AI-generated clips",
+  "tool": "AI image and video models, a synthetic voice, YouTube",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "As of 24 November, nine episodes of about 100 seconds had a median of 110 views after two days and 43.6% watched. Production was paused the next day.",
+  "why": "The owner judged that the disconnected AI clips weren't working. What was tried next was scenes built in code.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Host a budgeting program yourself so an agent can answer questions about spending",
+  "tool": "Actual Budget 26.10.0",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "It runs in a container of its own, on the home network only. A skill for the agent was built against a stand-in: three commands work, two are empty. It was never tried against the real server.",
+  "why": "Docker would not start in that kind of container, so it runs on Node.",
+  "cost": "free program"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Let a computer with a graphics card install its security updates by itself",
+  "tool": "Debian unattended upgrades, NVIDIA driver 535",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "The updates replaced the driver's files while the old one was still loaded. The card could not be used for 38 minutes and a render fell back to the processor, which reached 93 degrees before a guard stopped it.",
+  "why": "The list of packages to leave alone did not have the driver on it. Fix without a restart: unload the four nvidia modules and load the new ones. Then put NVIDIA and CUDA on the list.",
+  "cost": "free"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Find the length that gets short 3D-build videos watched",
+  "tool": "YouTube Shorts",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "15 seconds or less: 15 videos, median 1,310 views, 98% watched. 31 to 60 seconds: 4 videos, median 13.5 views, 34% watched. The long ones were paused.",
+  "why": "Small numbers, different subjects, no controlled test. 16 to 30 seconds had only two videos, so it says nothing.",
+  "cost": "free"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Have a command-line agent read web pages",
+  "tool": "Antigravity CLI (agy) 1.4.12",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "That version has no tool to open a page by its address. Its web search tool does read public pages.",
+  "why": "reason not recorded",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Hand a PDF to a model as the result of a tool call",
+  "tool": "Gemini API, gemini-3.8-flash, free tier",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "Every call worked, but the model answered with the file's id and never with its text. A second PDF, built correctly by hand, gave the same.",
+  "why": "The model got the file's address and treated it as a name. Not the PDF's fault: the first one was malformed, the second was not. A paid tier was not tried.",
+  "cost": "free tier"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Predict which videos will do well from their features",
+  "tool": "A small regression model on our own numbers",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "On 81 videos the prediction fitted at 0.31 when one video was left out at a time, but only 0.20 when the later ones were predicted from the earlier. On another set it was 0.30 and minus 0.07. It is marked not trusted and nothing acts on it.",
+  "why": "Leaving one out flatters a model. Predicting forward in time is the test that counts.",
+  "cost": "free"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Find parts that overlap in a 3D model before rendering it",
+  "tool": "Blender, a script of ours",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "The old check passed models that a person could see were wrong. The strict one found 508 overlaps in one model of 862 parts. A render is now refused until someone has looked at close-up pictures of the finished model and said so.",
+  "why": "The old one allowed pairs by wildcard, called every contact under 2 cm a fit, looked at one pose only, and compared nothing with real sizes.",
+  "cost": "free program"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Start a coding agent for one question and know what it cost",
+  "tool": "Claude Code, one call without a screen, Sonnet model",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "One short question answered, with its cost read from the answer and written to a log.",
+  "why": "The guard counted every line of the log as a run, so each call used up two of the day's 20. Count the runs, not the lines.",
+  "cost": "about $0.075 for the call"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Keep a small background loop running that finishes a job after each post",
+  "tool": "A shell loop with nothing watching it",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "The loop did its work while it ran. It was down for 38 hours and nobody noticed, so the last step ran 14 to 38 hours after the posts went out.",
+  "why": "It depended on one process staying alive, with no timer to start it again.",
+  "cost": "free"
+ },
+ {
+  "group": "Give an agent rules and limits it keeps",
+  "job": "Give a command-line agent a short list of what it may run, in place of \"skip all permissions\"",
+  "tool": "Antigravity CLI (agy)",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The list works and the skip flag is gone. The first run ended with exit code 0 and no output: the agent had been refused, because \"git -C folder status\" is not \"git status\".",
+  "why": "Exit code 0 is not proof: a refused tool still gives 0, so the log has to be read. Allowing python3 is a wide grant, not a sandbox.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Make sound effects with a local model",
+  "tool": "AudioGen",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "It would not install.",
+  "why": "reason not recorded",
+  "cost": "free program"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Run a batch of image and video models overnight without the graphics card running out of memory",
+  "tool": "Z-Image, LTX and Wan on one card",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "A dry run, with no model loaded, went through the normal case, too little memory, and running out of memory, and did the right thing each time. It had not yet run on the card.",
+  "why": "The earlier crash came from decoding a whole clip at once, about 26 GB. The changes: decode in tiles, one model per process, check the free memory before each item, one retry at most.",
+  "cost": "free programs"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Try music made by a local model, and read what its licences say",
+  "tool": "MusicGen small",
+  "outcome": "partly",
+  "date": "2026-11",
+  "what": "It works: five seconds of music took 91 seconds on an ordinary processor.",
+  "why": "The code is MIT; the weights are CC BY-NC 4.0, which does not allow commercial use. audiocraft would not install on Python 3.11, so it runs through transformers.",
+  "cost": "free"
+ },
+ {
+  "group": "Give an agent new skills",
+  "job": "Add animation skill files to a coding agent after reading them",
+  "tool": "GSAP and LottieFiles motion-design skills for Claude Code",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Read file by file: text only, nothing that runs, nothing fetched. Copied by hand; the install command in the README was not run. Whether the animation got better was not measured.",
+  "why": "reason not recorded",
+  "cost": "free"
+ }
+]
