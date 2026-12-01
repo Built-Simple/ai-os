@@ -42,7 +42,18 @@ bash install.sh
 
 (Add `--dry-run` to see what it would do without changing anything. You can run it as many times as you like.)
 
-It checks for `git` and the GitHub CLI and tells you exactly how to install them if they are missing. It makes your
+On a new computer, tell `git` who you are first (the installer stops if you haven't: `git` could otherwise put your computer's
+name in every commit). Any name will do, and GitHub's no-reply address from https://github.com/settings/emails keeps yours out:
+
+```
+git config --global user.name "a name"
+git config --global user.email "the no-reply address from that page"
+```
+
+On Debian or Ubuntu, install the GitHub CLI from https://cli.github.com and not the one your system packages: GitHub says its 2.45
+and 2.46 are broken.
+
+The installer checks for `git` and the GitHub CLI and tells you exactly how to install them if they are missing. It makes your
 private repo from the template, copies the rules templates into place, prints your AI harness's own install command for
 you to run, and finishes by running `aios-doctor`. It never asks for a password or token. Before it makes
 your repo it shows which GitHub account is signed in and stops unless you type that name and a short code yourself. When it needs you to sign in

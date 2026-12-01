@@ -16,13 +16,14 @@ printf '#!/usr/bin/env bash\necho "claude 9.9.9 (stub)"\n' > "$STUBS/claude"
 chmod +x "$STUBS/gh" "$STUBS/claude"
 UP="$WORK/upstream"; git init -q "$UP" && git -C "$UP" symbolic-ref HEAD refs/heads/main
 git -C "$UP" -c user.name=t -c user.email=t@example.test commit -q --allow-empty -m r && git -C "$UP" tag v0.1.0
+printf '[user]\n\tname = t\n\temail = t@example.test\n' > "$WORK/gitconfig"
 FAIL=0; PY="$(command -v python3)"
 for N in 1 2; do
   echo; echo "################ INSTALL $N (fresh HOME) ################"
   H="$WORK/home$N"; mkdir -p "$H"
   git init -q --bare "$WORK/remote$N.git" && git -C "$WORK/remote$N.git" symbolic-ref HEAD refs/heads/main
   run() { env -i PATH="$STUBS:$GITBIN:$CORE" HOME="$H" STUB_LOG="$WORK/calls$N.log" STUB_TEMPLATE="$ROOT" \
-      STUB_REMOTE="$WORK/remote$N.git" AIOS_UPSTREAM="$UP" AIOS_EXTRA_PATH= GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null \
+      STUB_REMOTE="$WORK/remote$N.git" AIOS_UPSTREAM="$UP" AIOS_EXTRA_PATH= GIT_CONFIG_GLOBAL="$WORK/gitconfig" GIT_CONFIG_SYSTEM=/dev/null \
       GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.test GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.test "$@"; }
   # the account question needs a terminal: give it one, and type the stub account's name when it asks
   asked() { run "$PY" - "$@" <<'EOF'

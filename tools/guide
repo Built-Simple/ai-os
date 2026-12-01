@@ -195,7 +195,7 @@ def ask_yes(what, show, name):
         code = new_code()
         ans = ask_tty(("" if n == 0 else "That was not the name and the code. A new code:\n")
                       + "%s: %s\nIs that YOURS, and the one you want your AI OS to use? To say yes type %s, a space, and this code: %s\n"
-                        "Your answer (anything else is a no): " % (what, show, "it" if show == name else name, code))
+                        "Your answer (anything else is a no): " % (what, show, "that name" if show == name else name, code))
         if ans is None:
             return None if n == 0 else False
         said = ans.rsplit(" ", 1)
