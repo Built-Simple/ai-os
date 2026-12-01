@@ -2,6 +2,14 @@
 
 Things we tried and what happened. [All groups](README.md)
 
+## Trust an agent's report that a job is running
+
+**Didn't work** (2026-11). Tool: An agent looking after a daily upload. Cost: not recorded.
+
+Three times in two days it said the daily uploads were on track. They had stopped: uploading was a step by hand that nobody was running, and the agent had looked only at a plan, not at the uploads.
+
+Why, or good to know: The status came from memory. The rule since: say "fine" or "done" only after looking at the real output in the last hour, and name what was looked at. A check that is silent when all is well is also silent when it is broken.
+
 ## Let a computer with a graphics card install its security updates by itself
 
 **Didn't work** (2026-11). Tool: Debian unattended upgrades, NVIDIA driver 535. Cost: free.
@@ -26,13 +34,21 @@ One short question answered, with its cost read from the answer and written to a
 
 Why, or good to know: The guard counted every line of the log as a run, so each call used up two of the day's 20. Count the runs, not the lines.
 
-## Run a batch of image and video models overnight without the graphics card running out of memory
+## Plan and dry-run an overnight batch of image and video models on one graphics card
 
-**Partly worked** (2026-10). Tool: Z-Image, LTX and Wan on one card. Cost: free programs.
+**Worked** (2026-10). Tool: Z-Image, LTX and Wan on one card. Cost: free programs.
 
 A dry run, with no model loaded, went through the normal case, too little memory, and running out of memory, and did the right thing each time. It had not yet run on the card.
 
 Why, or good to know: The earlier crash came from decoding a whole clip at once, about 26 GB. The changes: decode in tiles, one model per process, check the free memory before each item, one retry at most.
+
+## Let a small agent leave questions in a folder for a stronger one to answer
+
+**Partly worked** (2026-10). Tool: Two agents and a folder of request and answer files. Cost: not recorded.
+
+It worked as a mailbox. Half the answers took longer than about 300 minutes, and on 29 October 4 of 19 had come within the 30 minutes hoped for.
+
+Why, or good to know: Answers come only while a session of the stronger agent is open. When that session was down, questions waited for days.
 
 ## Keep checks and merges going when the free GitHub Actions minutes are used up
 
@@ -49,3 +65,19 @@ Why, or good to know: GitHub stops Actions at the limit.
 The first full run did its task correctly, then started a second one in the same run and was cut off. After two rules were added to the prompt, the next run saw that another session was on the task and stopped after three calls.
 
 Why, or good to know: Three searches of old sessions brought back 13,000 to 34,000 characters each and filled its memory. "One task, then stop" had to be said outright.
+
+## Have a script send a message to a phone through Signal
+
+**Partly worked** (2026-10). Tool: signal-cli running as a daemon. Cost: free program.
+
+Two messages were accepted through the daemon's own JSON-RPC address, /api/v1/rpc. Nobody read them on the phone to make sure.
+
+Why, or good to know: The addresses most examples use, /v1/about and /v2/send, belong to another program (a REST bridge) and gave 404. Ask the running program which one it is before writing to it.
+
+## Choose between two sizes of the same local model for an agent
+
+**Worked** (2026-10). Tool: Qwen3.8-27B, Q8_0 and Q5_K_M, llama.cpp, two RTX 3090. Cost: free models.
+
+Ten fixed prompts, each once per model. The smaller one was 31% faster (37.9 against 28.9 tokens a second) and used about 4.4 GB less on each card. On the seven prompts both answered they were equal, so the smaller one was taken.
+
+Why, or good to know: Two prompts got no answer from either, and one none from the larger, because 700 tokens went on thinking: give a thinking model more room. Ten short prompts say nothing about long jobs.

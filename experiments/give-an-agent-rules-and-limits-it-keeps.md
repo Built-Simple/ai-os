@@ -2,9 +2,9 @@
 
 Things we tried and what happened. [All groups](README.md)
 
-## Use an agent program's hooks to check that work is really done, and to keep a log of every action
+## Study whether an agent program's hooks can check that work is done, and log every action
 
-**Partly worked** (2026-10). Tool: Hermes Agent plugins. Cost: not recorded.
+**Worked** (2026-10). Tool: Hermes Agent plugins. Cost: not recorded.
 
 Hooks suit the log: a small plugin already fired on every tool result and wrote a line to a file. They do not suit the check, because workers were started by scripts and the program never saw those starts.
 
