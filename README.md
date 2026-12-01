@@ -38,7 +38,7 @@ method, not of anyone's content.
 - `recipes/remote-control/` - Claude Code that comes back after a crash or reboot (a user-level systemd unit), a health check that restarts only a dead process, and a rescue session you open from your phone. Tested with stand-ins on Linux; macOS untested.
 - `install.sh` and `tools/aios-doctor` - the one install command, and a plain-words health check.
 - `workflows/` - starter workflows: none is ready yet. Five are in `not-ready-yet/`, each with a Proof that says what went wrong.
-- `tools/run-tests` - runs every test suite (root `tests/` and each recipe) and fails on an empty run, an all-skipped run, or a missing runner or package. Run it before you open a PR.
+- `tools/run-tests` - runs every test suite (root `tests/` and each recipe) and fails on an empty run, an all-skipped run, or a missing runner or package. Run it before you open a PR to this repo. The suites test the template as it ships: in your own repo, once you use it, some will fail, and that says nothing about your repo (`tools/aios-doctor` is the check for that).
 - `tool-library/` - every tool we tried, with the verdict (keep, maybe, dropped) and what we learned, dropped ones included. Start at `tool-library/index.md`.
 - `connectors.md` - pointers to install the tools you will want, with links to
   their own docs. Nothing is copied.

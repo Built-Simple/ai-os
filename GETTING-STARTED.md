@@ -17,8 +17,9 @@ accounts. You pay only if you want help setting it up.
 
 The base is three things on **a computer you own** (Linux is tested with stand-ins; macOS has **not been tested on a real Mac**, see `docs/macos-notes.md`; Windows through WSL, untested):
 
-1. **Bitwarden**, your password manager. Your agent can use a key from it without ever seeing the key, so nothing
-   secret goes into a chat. It's free, and you can host it yourself later if you want.
+1. **Bitwarden**, your password manager: the place your passwords stay, so none has to go into a chat. Lesson 3.2 shows a program
+   using one test password that nobody sees. A tool for your real logins, day to day, isn't in the template yet. It's free, and
+   you can host it yourself later if you want.
 2. **Claude Code**, the agent. It's our current pick; any CLI agent from the list in `profiles/README.md` works. **Claude Code needs a paid Claude plan or a
    pay-as-you-go account: the free claude.ai plan does not include it.** The other two have free plans. You sign
    in to your own AI plan yourself (for example Claude Pro); we never see it. To have it come back by itself after a

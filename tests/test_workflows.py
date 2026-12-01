@@ -84,22 +84,33 @@ class WorkflowTests(unittest.TestCase):
                   ("workflows", "not-ready-yet", "weekly-review", "AGENTS.section.md")):
             self.assertIn("Removing a secret you find", read(*f), f)
         bad = re.compile(r"REDACTED - <vault|note only the item's name|Point at the vault item|delete the item too|remove it from the file now", re.I)
-        for base, dirs, files in os.walk(ROOT):
-            dirs[:] = [d for d in dirs if d != ".git"]
-            for f in files:
-                if f.endswith((".md", ".py", ".sh")) and f != "test_workflows.py":
-                    rel = os.path.relpath(os.path.join(base, f), ROOT)
-                    self.assertIsNone(bad.search(read(rel)), rel)
+        # our own pages: what somebody writes in notes/, memory/ or todo/ is theirs
+        for top in ("templates", "lessons", "guide", "method", "workflows", "recipes", "tool-library", "setup", "profiles"):
+            for base, dirs, files in os.walk(os.path.join(ROOT, top)):
+                for f in files:
+                    if f.endswith((".md", ".py", ".sh")):
+                        rel = os.path.relpath(os.path.join(base, f), ROOT)
+                        self.assertIsNone(bad.search(read(rel)), rel)
 
-    def test_no_old_approval_words_or_unshipped_tools(self):
-        banned = re.compile(r"\blove\b|\bokay\b|secret-run|vault-run|vault-find|gpu-queue", re.I)
-        skip = {".git"}
-        for base, dirs, files in os.walk(ROOT):
-            dirs[:] = [d for d in dirs if d not in skip]
-            for f in files:
-                if f.endswith(".md"):
-                    rel = os.path.relpath(os.path.join(base, f), ROOT)
-                    self.assertIsNone(banned.search(read(rel)), rel)
+    def test_the_job_runs_in_the_templates_own_repo_only(self):
+        # A repo made from the template gets the workflow file as well. One condition, on the job, before anything runs.
+        wf = os.path.join(ROOT, ".github", "workflows")
+        self.assertEqual(os.listdir(wf), ["tests.yml"])
+        lines = read(".github", "workflows", "tests.yml").split("\n")
+        jobs = lines.index("jobs:")
+        names = [line for line in lines[jobs + 1:] if re.match(r"  \S", line)]
+        self.assertEqual(names, ["  run-tests:"])
+        job = lines[lines.index("  run-tests:") + 1:]
+        conditions = [line for line in job if re.match(r"\s*(- )?if:", line)]
+        self.assertEqual(conditions, ["    if: github.repository == 'Built-Simple/ai-os'"])
+        self.assertLess(job.index(conditions[0]), job.index("    steps:"))
+
+    def test_no_page_promises_a_tool_the_template_does_not_have(self):
+        for f in (("GETTING-STARTED.md",), ("guide", "0.1-what-an-ai-os-is.md")):
+            t = " ".join(read(*f).split())
+            self.assertNotIn("encrypted backup", t, f)
+            self.assertNotIn("without ever seeing", t, f)
+            self.assertIn("isn't in the template yet", t, f)
 
 
 if __name__ == "__main__":

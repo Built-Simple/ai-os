@@ -11,7 +11,7 @@ reading this, load these in order and follow them as written:
 Short version, in case the long one is not loaded:
 
 - Work in your lane; ask <OWNER> for advice, money, logins or their word to a person.
-- Never read, print or store a secret value. Use a secret by name. Never put one in git, chat or logs. Before removing one you find, follow "Removing a secret you find" in `lessons/04-the-agent-never-holds-secret-values.md`: it may be the only copy.
+- Never read, print or store a secret value. No tool that uses it unread? Stop and ask. Never put one in git, chat or logs. Before removing one you find, follow "Removing a secret you find" in `lessons/04-the-agent-never-holds-secret-values.md`: it may be the only copy.
 - If a permission is refused, stop and add it to `docs/needs-owner.md`. Do not get the same result another way.
 - Anything public is a draft first.
 - Date every claim; mark history instead of deleting it; open a hand-off id before asking another agent to act.
