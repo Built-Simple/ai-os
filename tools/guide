@@ -13,10 +13,10 @@ It prints names and results, never a password, a key or a file's contents. guide
 checks that passed. Editing it by hand doesn't help: every use of it runs the checks again.
 
 What this stops, and what it doesn't. The yes to "is this account yours?" is asked on the terminal itself (/dev/tty), with
-anything typed beforehand thrown away, and the account is looked at again after you answer. That stops an agent that runs
+a code made for that one question, and the account is looked at again after you answer. That stops an agent that runs
 this with no terminal, pipes in an answer, types ahead, or says "done" without asking, and it stops a different account
 being signed in later without you knowing. It does NOT stop an agent running as your user that opens a terminal of its own
-(a pty), reads the question and types the answer, or that writes local/guide/confirmed.json or guide/progress.md itself:
+(a pty), reads the question and its code and types the answer, or that writes local/guide/confirmed.json or guide/progress.md itself:
 the same user can do anything this tool can. The row for 3.2 can't be re-run without you (the vault must be unlocked by
 hand), so a recorded 3.2 pass is trusted as written for as long as 3.1 stands. Nothing in a file closes this; only you,
 at your own terminal, do. This stops mistakes and wishful "done"s, not a determined agent.
@@ -37,6 +37,7 @@ import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 
@@ -176,15 +177,40 @@ def confirmed(repo, kind):
         return None
 
 
+CODE_CHARS = "ABCDEFGHJKMNPQRSTUVWXYZ23456789"       # no look-alikes: no 0 O, 1 I L
+
+
+def new_code():
+    try:
+        return "".join(secrets.choice(CODE_CHARS) for _ in range(4))
+    except (OSError, NotImplementedError):
+        raise Stop("STOPPED. I can't make a code for the question on this computer (no random numbers). Nothing was noted.")
+
+
+def ask_yes(what, show, name):
+    """True only for the name and a code made for this one question. Nothing typed, pasted or piped in before can hold a code
+    that didn't exist yet, so it's just a wrong answer. Three tries, a new code each. None: no terminal. The code goes to the
+    terminal and nowhere else."""
+    for n in range(3):
+        code = new_code()
+        ans = ask_tty(("" if n == 0 else "That was not the name and the code. A new code:\n")
+                      + "%s: %s\nIs that YOURS, and the one you want your AI OS to use? To say yes type %s, a space, and this code: %s\n"
+                        "Your answer (anything else is a no): " % (what, show, "it" if show == name else name, code))
+        if ans is None:
+            return None if n == 0 else False
+        said = ans.rsplit(" ", 1)
+        if len(said) == 2 and said[0] == name and said[1].isascii() and said[1].upper() == code:      # the name exactly, the code in any case
+            return True
+    return False
+
+
 def ask_tty(prompt):
     """Ask the person on the terminal itself. No terminal means no answer."""
     try:
-        import termios
         fd = os.open("/dev/tty", os.O_RDWR | getattr(os, "O_NOCTTY", 0))
-    except (ImportError, OSError):
+    except OSError:
         return None
     try:
-        termios.tcflush(fd, termios.TCIFLUSH)      # nothing typed before the question answers it
         os.write(fd, prompt.encode("ascii", "backslashreplace"))
         buf = b""
         while b"\n" not in buf:
@@ -193,7 +219,7 @@ def ask_tty(prompt):
                 return None
             buf += c
         return buf.split(b"\n", 1)[0].decode("utf-8", "replace").rstrip("\r")
-    except (OSError, termios.error):
+    except OSError:
         return None
     finally:
         os.close(fd)
@@ -204,9 +230,8 @@ def cmd_account(repo, kind):
     if run(["git", "check-ignore", "-q", CONFIRMED], cwd=repo.top)[0] != 0 or repo.git("ls-files", "--", CONFIRMED)[1].strip():
         raise Stop("local/ must be ignored by git before I note an account there. Put  local/  in .gitignore.")
     out("%s signed in on this computer: %s" % (a["what"], a["show"]))
-    ans = ask_tty("Is that YOURS, and the one you want your AI OS to use?\n%s: %s\nType it again to say yes; anything else stops: "
-                  % (a["what"], a["show"]))
-    if ans is None:
+    yes = ask_yes(a["what"], a["show"], a["type"])
+    if yes is None:
         raise Stop("There is no terminal to ask you on. Open a terminal yourself, in this folder, and run:\n"
                    "  python3 tools/guide account %s\nYour agent can't answer this one for you." % kind)
     data = {}
@@ -218,7 +243,7 @@ def cmd_account(repo, kind):
         data = {}
     data.pop(kind, None)
     # Asked while it was being answered? Look again, so the yes is about this account and no other.
-    good = ans == a["type"] and ACCOUNTS[kind]()["key"] == a["key"]
+    good = yes and ACCOUNTS[kind]()["key"] == a["key"]
     if good:
         data[kind] = a["key"]
     write_file(repo.path(CONFIRMED), json.dumps(data), 0o600)
