@@ -61,6 +61,8 @@ class Experiments(unittest.TestCase):
         self.assertEqual(heads, n)
         for word in ("thousand", "3,000", "3000", "hundreds"):
             self.assertNotIn(word, t)
+        line = "%d experiments. Each is something we really tried, "
+        self.assertEqual(t.split("\n")[2][:len(line % n)], line % n)      # the counted number, and no promise of more
 
     def test_a_row_with_something_missing_or_wrong_is_refused(self):
         good = B.load()[0]
@@ -79,7 +81,7 @@ class Experiments(unittest.TestCase):
 
     def test_check_sees_a_page_changed_missing_or_left_over_and_changes_nothing(self):
         f = B.slug(B.GROUPS[0])
-        for change in (self.edit("README.md", "more coming", "thousands"), self.edit(f, "**", "***"), lambda d: os.unlink(d + f), lambda d: shutil.copy(d + f, d + "old.md"),
+        for change in (self.edit("README.md", "really tried", "really liked"), self.edit(f, "**", "***"), lambda d: os.unlink(d + f), lambda d: shutil.copy(d + f, d + "old.md"),
                        self.edit("experiments.json", '"cost": "', '"cost": "now ')):
             rc, o = self.run_in(change, "--check")
             self.assertEqual(rc, 1, o)

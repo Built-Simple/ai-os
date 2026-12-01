@@ -1,6 +1,6 @@
 # Experiments: what we tried, and what happened
 
-65 experiments, more coming. Each is something we really tried, written from our notes of that time: the job, the tool, what
+65 experiments. Each is something we really tried, written from our notes of that time: the job, the tool, what
 happened, why it failed if we know, what it cost and when. Where our notes don't say, it says so.
 
 They're starting points, not advice: one try, on our computers, with that version. Tools change; look at the date.

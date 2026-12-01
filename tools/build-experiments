@@ -61,7 +61,7 @@ def pages(rows):
         out[slug(g)] = "\n".join(t).rstrip("\n") + "\n"
     n = len(rows)
     t = ["# Experiments: what we tried, and what happened", "",
-         "%d experiment%s, more coming. Each is something we really tried, written from our notes of that time: the job, the tool, what" % (n, "" if n == 1 else "s"),
+         "%d experiment%s. Each is something we really tried, written from our notes of that time: the job, the tool, what" % (n, "" if n == 1 else "s"),
          "happened, why it failed if we know, what it cost and when. Where our notes don't say, it says so.", "",
          "They're starting points, not advice: one try, on our computers, with that version. Tools change; look at the date.", "",
          "| What you want to do | Experiments | Worked | Partly | Didn't |", "|---|---|---|---|---|"]
