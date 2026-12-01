@@ -42,6 +42,14 @@ The loop did its work while it ran. It was down for 38 hours and nobody noticed,
 
 Why, or good to know: It depended on one process staying alive, with no timer to start it again.
 
+## Call a command-line agent from a script and get one answer back
+
+**Worked** (2026-11). Tool: Antigravity CLI (agy) with gemini-3.8-flash. Cost: not recorded.
+
+The first version guessed where the question goes among the options. With the question as the last argument, right after its own option, one real run gave back the test word whole, with no action refused.
+
+Why, or good to know: The exit code is no guide: this program ends with 0 after some errors, and after a run in which an action was refused. Read the status in its JSON. One short run; the first draft was filed without having been run at all, and said so.
+
 ## Start a coding agent for one question and know what it cost
 
 **Worked** (2026-10). Tool: Claude Code, one call without a screen, Sonnet model. Cost: about $0.075 for the call.
@@ -137,3 +145,11 @@ Why, or good to know: Several runs crashed first and were started again: a run w
 Ten fixed prompts, each once per model. The smaller one was 31% faster (37.9 against 28.9 tokens a second) and used about 4.4 GB less on each card. On the seven prompts both answered they were equal, so the smaller one was taken.
 
 Why, or good to know: Two prompts got no answer from either, and one none from the larger, because 700 tokens went on thinking: give a thinking model more room. Ten short prompts say nothing about long jobs.
+
+## Ask several agents the same question: which three changes would make our system do more
+
+**Partly worked** (2026-10). Tool: Gemini, Claude and Grok; a fourth agent had not answered yet. Cost: not recorded.
+
+Of the three changes they agreed on, two were already there. The third needed a person's yes, because it changes how jobs are started.
+
+Why, or good to know: The question described the system in a paragraph. Let one agent check the list against the real system before anyone builds.

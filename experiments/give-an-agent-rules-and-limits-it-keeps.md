@@ -34,6 +34,14 @@ Two things went wrong. The branch was cut from an old copy of main, even right a
 
 Why, or good to know: Ask the remote for its newest commit and start from that: done, and it worked in both cases tried. Why the fetch left the old copy was never found. Before finishing, look at what is really staged.
 
+## Give a worker only the tools it needs, and see what happens when one is missing
+
+**Worked** (2026-10). Tool: Claude Code worker, Sonnet, with a list of allowed tools. Cost: not recorded.
+
+Without the Edit tool on its list the worker could not make a one-line fix. It stopped, changed nothing and wrote down the exact line. With Edit added, a second run made the fix, and a second look by another agent agreed.
+
+Why, or good to know: The limit held and cost one extra run. The first check after the edit still failed, because that check reads only what is committed: commit locally, then check.
+
 ## Give a command-line agent a short list of what it may run, in place of "skip all permissions"
 
 **Partly worked** (2026-10). Tool: Antigravity CLI (agy). Cost: not recorded.

@@ -34,6 +34,14 @@ Four videos of 94 to 100 seconds came out and passed our script's checks. Two sh
 
 Why, or good to know: With the words "miniature diorama" in the request, hands and props walked into 7 of one video's first 16 clips. Leaving the phrase out, and naming hands and intruding objects as unwanted, fixed all 7. Z-Image takes no list of unwanted things, so say what should be there.
 
+## Run an overnight batch of pictures and moving shots on two graphics cards
+
+**Partly worked** (2026-10). Tool: Z-Image, LTX-Video and Wan 2.2, two RTX 3090. Cost: free models.
+
+437 items came out and 4 failed. All four failures were Wan 2.2 running out of memory.
+
+Why, or good to know: The batch had only two Wan clips, and a failed first try and a failed second try each count, so most likely both clips failed twice. Our notes point to the step that turns the result into a picture. That is from the code and public reports: the error text itself was not read.
+
 ## Render a short 3D cutaway with no graphics card
 
 **Worked** (2026-10). Tool: three.js in headless Chromium, its software renderer, and FFmpeg. Cost: free programs.
