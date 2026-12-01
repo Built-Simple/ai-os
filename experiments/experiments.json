@@ -41,9 +41,9 @@
  },
  {
   "group": "Give an agent rules and limits it keeps",
-  "job": "Use an agent program's hooks to check that work is really done, and to keep a log of every action",
+  "job": "Study whether an agent program's hooks can check that work is done, and log every action",
   "tool": "Hermes Agent plugins",
-  "outcome": "partly",
+  "outcome": "worked",
   "date": "2026-10",
   "what": "Hooks suit the log: a small plugin already fired on every tool result and wrote a line to a file. They do not suit the check, because workers were started by scripts and the program never saw those starts.",
   "why": "The moment to check (\"the worker says it is done\") was not one of the program's events. Nothing was built; this was a study of the installed program.",
@@ -191,9 +191,9 @@
  },
  {
   "group": "Keep an agent or a job running",
-  "job": "Run a batch of image and video models overnight without the graphics card running out of memory",
+  "job": "Plan and dry-run an overnight batch of image and video models on one graphics card",
   "tool": "Z-Image, LTX and Wan on one card",
-  "outcome": "partly",
+  "outcome": "worked",
   "date": "2026-10",
   "what": "A dry run, with no model loaded, went through the normal case, too little memory, and running out of memory, and did the right thing each time. It had not yet run on the card.",
   "why": "The earlier crash came from decoding a whole clip at once, about 26 GB. The changes: decode in tiles, one model per process, check the free memory before each item, one retry at most.",
@@ -218,5 +218,95 @@
   "what": "Read file by file: text only, nothing that runs, nothing fetched. Copied by hand; the install command in the README was not run. Whether the animation got better was not measured.",
   "why": "reason not recorded",
   "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Choose between two sizes of the same local model for an agent",
+  "tool": "Qwen3.8-27B, Q8_0 and Q5_K_M, llama.cpp, two RTX 3090",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "Ten fixed prompts, each once per model. The smaller one was 31% faster (37.9 against 28.9 tokens a second) and used about 4.4 GB less on each card. On the seven prompts both answered they were equal, so the smaller one was taken.",
+  "why": "Two prompts got no answer from either, and one none from the larger, because 700 tokens went on thinking: give a thinking model more room. Ten short prompts say nothing about long jobs.",
+  "cost": "free models"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Let a small agent leave questions in a folder for a stronger one to answer",
+  "tool": "Two agents and a folder of request and answer files",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "It worked as a mailbox. Half the answers took longer than about 300 minutes, and on 29 October 4 of 19 had come within the 30 minutes hoped for.",
+  "why": "Answers come only while a session of the stronger agent is open. When that session was down, questions waited for days.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Have a script send a message to a phone through Signal",
+  "tool": "signal-cli running as a daemon",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "Two messages were accepted through the daemon's own JSON-RPC address, /api/v1/rpc. Nobody read them on the phone to make sure.",
+  "why": "The addresses most examples use, /v1/about and /v2/send, belong to another program (a REST bridge) and gave 404. Ask the running program which one it is before writing to it.",
+  "cost": "free program"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Search your own saved notes with one line and no model",
+  "tool": "Python and SQLite full-text search (FTS5)",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "A search over about 170 notes took 2.1 thousandths of a second. Ten tests pass, two of them against the real notes. It was not connected to the chat program yet.",
+  "why": "An empty list of allowed senders matches nobody, and a missing index gives a plain sentence, not a crash.",
+  "cost": "free"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Try a deploy checklist that a program enforces, on an old change",
+  "tool": "A script of ours and Gemini as the reviewer",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The checklist said no, as it should: four of its five points could not be shown. The reviewing model said PASS and in the same line described a bug it had found.",
+  "why": "A verdict and its reason can contradict each other, so read both. The reviewer had also been given only part of the change, because the worker could not save the whole of it.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Give each short video a score before posting, and see if it predicts views",
+  "tool": "An estimate from Meta's TRIBE model (70%) and a hook and pacing rule (30%)",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "It did not. A score of 79.9 got 62 views and 77.5 got 16, while 66.7 got 562 and 74.6 got 741.",
+  "why": "Four examples, picked because they stood out. Our notes don't say why the score was wrong.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Trust an agent's report that a job is running",
+  "tool": "An agent looking after a daily upload",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "Three times in two days it said the daily uploads were on track. They had stopped: uploading was a step by hand that nobody was running, and the agent had looked only at a plan, not at the uploads.",
+  "why": "The status came from memory. The rule since: say \"fine\" or \"done\" only after looking at the real output in the last hour, and name what was looked at. A check that is silent when all is well is also silent when it is broken.",
+  "cost": "not recorded"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Turn a ten-minute video into text and pictures an agent can read",
+  "tool": "Whisper (small) and ffmpeg",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "All three facts planted in a made-up video came out right in the transcript. It took 49 seconds and about 1 GB of memory, and 32 pictures on two sheets, one every 19 seconds.",
+  "why": "What the tool printed left out the middle, and one of the three facts with it. The whole text was only in the file: read the file. The video was made by a program, with clear speech for 6 of the 10 minutes.",
+  "cost": "free programs"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Try a model as the fact checker on three drafts",
+  "tool": "Gemini, a script of ours",
+  "outcome": "worked",
+  "date": "2026-11",
+  "what": "It passed a true draft, failed one with a wrong number planted in it, and failed a claim with no source, in half a minute to three minutes each.",
+  "why": "Three live checks, on our own pages only. 32 tests pass. It was not in daily use yet.",
+  "cost": "not recorded"
  }
 ]

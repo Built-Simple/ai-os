@@ -10,6 +10,22 @@ Every call worked, but the model answered with the file's id and never with its 
 
 Why, or good to know: The model got the file's address and treated it as a name. Not the PDF's fault: the first one was malformed, the second was not. A paid tier was not tried.
 
+## Turn a ten-minute video into text and pictures an agent can read
+
+**Worked** (2026-10). Tool: Whisper (small) and ffmpeg. Cost: free programs.
+
+All three facts planted in a made-up video came out right in the transcript. It took 49 seconds and about 1 GB of memory, and 32 pictures on two sheets, one every 19 seconds.
+
+Why, or good to know: What the tool printed left out the middle, and one of the three facts with it. The whole text was only in the file: read the file. The video was made by a program, with clear speech for 6 of the 10 minutes.
+
+## Search your own saved notes with one line and no model
+
+**Worked** (2026-10). Tool: Python and SQLite full-text search (FTS5). Cost: free.
+
+A search over about 170 notes took 2.1 thousandths of a second. Ten tests pass, two of them against the real notes. It was not connected to the chat program yet.
+
+Why, or good to know: An empty list of allowed senders matches nobody, and a missing index gives a plain sentence, not a crash.
+
 ## Host a budgeting program yourself so an agent can answer questions about spending
 
 **Partly worked** (2026-10). Tool: Actual Budget 26.10.0. Cost: free program.
