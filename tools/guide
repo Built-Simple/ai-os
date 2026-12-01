@@ -344,17 +344,40 @@ def c21(r):
     return account_ok(r, "github")
 
 
+ORIGIN = re.compile(r"\A(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?\n?\Z")
+
+
+def pushes_elsewhere(r, repo):
+    """Does  git push  here go anywhere but this repo? The remote is the branch's pushRemote, else remote.pushDefault, else the
+    branch's own, else origin; and origin can have push addresses of its own (pushurl, pushInsteadOf, a second url)."""
+    code, b = r.git("symbolic-ref", "--short", "-q", "HEAD")
+    b = b.strip() if code == 0 else ""
+    get = lambda k: (lambda c, v: v.strip() if c == 0 else "")(*r.git("config", "--get", k))
+    # what the branch follows has to be origin too: "pushed" is counted against that
+    if (b and (get("branch.%s.pushRemote" % b))) not in ("", "origin"):
+        return True
+    if not (b and get("branch.%s.pushRemote" % b)) and get("remote.pushDefault") not in ("", "origin"):
+        return True
+    if b and get("branch.%s.remote" % b) not in ("", "origin"):
+        return True
+    code, urls = r.git("remote", "get-url", "--push", "--all", "origin")
+    found = [ORIGIN.match(u) for u in urls.splitlines()]
+    return code != 0 or not found or not all(m and (m.group(1) + "/" + m.group(2)).lower() == repo.lower() for m in found)
+
+
 def c22(r):
     bad = account_ok(r, "github")
     if bad:
         return bad
     me = github_account()["show"]
     code, url = r.git("remote", "get-url", "origin")
-    m = re.match(r"\A(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?\n?\Z", url)
+    m = ORIGIN.match(url)
     if code != 0 or not m:
         return "this repo has no GitHub copy called origin."
     if m.group(1).lower() != me.lower():
         return "STOP: this repo belongs to %s, but you are signed in as %s." % (m.group(1), me)
+    if pushes_elsewhere(r, "%s/%s" % m.groups()):
+        return "STOP: origin pushes somewhere else (or the address is written in a way this doesn't know), so this can't be checked. Look at:  git remote -v  and  git config --get-regexp push"
     code, vis = run(["gh", "repo", "view", "%s/%s" % m.groups(), "--json", "visibility", "--jq", ".visibility"])
     if code != 0 or vis.strip() != "PRIVATE":
         return "STOP: GitHub doesn't say this repo is private (it says: %s)." % (one_line(vis) or "nothing")

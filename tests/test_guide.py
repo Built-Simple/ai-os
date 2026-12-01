@@ -75,7 +75,7 @@ class Base(unittest.TestCase):
         bare = os.path.join(self.tmp, "up.git")
         subprocess.check_call(["git", "init", "-q", "--bare", bare], env=self.env)
         self.git("remote", "add", "origin", "https://github.com/pat/my-ai-os.git")
-        self.git("config", "remote.origin.pushurl", bare)
+        self.bare = bare
         self.push()
 
     def put(self, n, text):
@@ -87,7 +87,7 @@ class Base(unittest.TestCase):
                               stderr=subprocess.STDOUT).stdout.decode()
 
     def push(self):
-        self.git("push", "-q", "origin", "HEAD:main")
+        self.git("push", "-q", self.bare, "HEAD:main")        # what a push to origin would do; there is no network
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
         self.git("config", "branch.main.remote", "origin")
         self.git("config", "branch.main.merge", "refs/heads/main")
@@ -581,7 +581,9 @@ class Accounts(Base):
         self.put("vis", "PRIVATE\n")
         for url in ("https://github.com/other/x.git", "https://evil.test/pat/x.git", "https://github.com.evil.test/pat/x", "/tmp/pat/x"):
             self.git("config", "remote.origin.url", url)
-            self.assertEqual(self.check("2.2")[0], 1, url)
+            rc, o = self.check("2.2")
+            self.assertEqual(rc, 1, url)
+            self.assertIn("belongs to other" if "/other/" in url else "no GitHub copy called origin", o)
         self.git("config", "remote.origin.url", "git@github.com:pat/my-ai-os.git")
         self.assertEqual(self.check("2.2")[0], 0)
         self.write("x.md", "x")
@@ -594,6 +596,33 @@ class Accounts(Base):
         self.git("commit", "-qm", "x")
         self.push()
         self.assertIn("local/ are tracked", G_out(self, "2.2"))
+
+    ELSEWHERE = [("config", "remote.origin.pushurl", "https://ghe.company.test/pat/my-ai-os.git"), ("config", "remote.origin.pushurl", "https://github.com/someone/else.git"),
+        ("config", "remote.origin.pushurl", "https://github.com/pat/my-ai-os-2.git"), ("config", "remote.origin.pushurl", "/srv/x.git"), ("config", "remote.origin.pushurl", "https://github.com.evil.test/pat/my-ai-os"),
+        ("config", "--add", "remote.origin.url", "https://github.com/someone/else.git"), ("config", "url.https://evil.test/.pushInsteadOf", "https://github.com/"),
+        ("config", "remote.pushDefault", "other"), ("config", "branch.main.pushRemote", "other"), ("config", "branch.main.pushRemote", "https://github.com/someone/else.git"), ("config", "branch.main.remote", "other")]
+
+    def test_a_repo_that_pushes_somewhere_else_does_not_pass(self):
+        self.through("2.2")
+        self.git("remote", "add", "other", "https://github.com/someone/else.git")
+        self.assertEqual(self.check("2.2")[0], 0)
+        clean = self.read(".git/config")
+        for c in self.ELSEWHERE:
+            self.write(".git/config", clean)
+            self.git(*c)
+            rc, o = self.check("2.2")
+            self.assertEqual(rc, 1, c)
+            self.assertIn("origin pushes somewhere else", o, c)
+        self.write(".git/config", clean)
+        self.git("config", "branch.main.pushRemote", "origin")
+        self.git("config", "remote.pushDefault", "other")
+        self.assertEqual(self.check("2.2")[0], 0)
+        self.git("config", "branch.main.remote", "other")
+        self.assertIn("origin pushes somewhere else", self.check("2.2")[1])
+        for c in (("config", "remote.origin.pushurl", "git@github.com:pat/my-ai-os.git"), ("config", "remote.origin.pushurl", "https://github.com/Pat/My-AI-OS"), ("config", "branch.main.pushRemote", "origin")):
+            self.write(".git/config", clean)
+            self.git(*c)
+            self.assertEqual(self.check("2.2")[0], 0, c)
 
     def test_the_password_is_never_printed_or_written(self):
         self.through("3.1")

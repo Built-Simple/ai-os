@@ -763,9 +763,11 @@ class DoctorHelpers(Base):
         subprocess.run(["git", "add", "-A"], cwd=d, check=True)
         subprocess.run(g + ["commit", "-q", "-m", "init"], cwd=d, check=True)
         subprocess.run(["git", "remote", "add", "origin", "https://github.com/pat/my-ai-os.git"], cwd=d, check=True)
-        subprocess.run(["git", "config", "remote.origin.pushurl", self.remote], cwd=d, check=True)
         if push:
-            subprocess.run(["git", "push", "-q", "-u", "origin", "main"], cwd=d, check=True)
+            # what a push to origin would leave behind; origin itself is github.com, and there is no network
+            subprocess.run(["git", "push", "-q", self.remote, "main"], cwd=d, check=True)
+            subprocess.run(["git", "update-ref", "refs/remotes/origin/main", "main"], cwd=d, check=True)
+            subprocess.run(["git", "branch", "-q", "-u", "origin/main"], cwd=d, check=True)
         return d
 
     def upstream(self, *tags):
@@ -915,6 +917,89 @@ class DoctorTests(DoctorHelpers):
                     self.assertIn("origin isn't on github.com" if origin else "no remote called origin", out)
                     self.assertNotIn("gh repo edit", out)
                     self.assertNotIn("repo view", self.calls())
+
+    ELSEWHERE = [("config", "remote.origin.pushurl", "https://ghe.company.test/pat/my-ai-os.git"), ("config", "remote.origin.pushurl", "https://github.com/someone/else.git"),
+        ("config", "remote.origin.pushurl", "https://github.com/pat/my-ai-os-2.git"), ("config", "remote.origin.pushurl", "/srv/x.git"), ("config", "remote.origin.pushurl", "https://github.com.evil.test/pat/my-ai-os"),
+        ("config", "--add", "remote.origin.url", "https://github.com/someone/else.git"), ("config", "url.https://evil.test/.pushInsteadOf", "https://github.com/"),
+        ("config", "remote.pushDefault", "other"), ("config", "branch.main.pushRemote", "other"), ("config", "branch.main.pushRemote", "https://github.com/someone/else.git"), ("config", "branch.main.remote", "other")]
+
+    def test_a_repo_that_pushes_somewhere_else_cannot_be_checked(self):
+        d = self.green()
+        subprocess.run(["git", "remote", "add", "other", "https://github.com/someone/else.git"], cwd=d, check=True)
+        with open(os.path.join(d, ".git", "config")) as fh:
+            clean = fh.read()
+        self.assertEqual(self.doctor(d)[0], 0)
+        for c in self.ELSEWHERE:
+            with open(os.path.join(d, ".git", "config"), "w") as fh:
+                fh.write(clean)
+            subprocess.run(["git"] + list(c), cwd=d, check=True)
+            for private in ("true", "false"):
+                self.env_extra["STUB_GH_PRIVATE"] = private
+                open(self.log, "w").close()
+                code, out = self.doctor(d)
+                self.assertEqual(code, 1, c)
+                self.assertIn("[FIX]  this repo is private: origin pushes somewhere else", out, c)
+                self.assertNotIn("gh repo edit", out)
+                self.assertNotIn("repo view", self.calls())
+                self.assertNotIn("[ok]   the repo is backed up", out, c)
+
+    def test_never_backed_up_when_the_address_git_really_uses_is_not_the_repo_on_github(self):
+        d = self.green()
+        else_ = os.path.join(self.tmp, "elsewhere.git")
+        git_init(else_, bare=True)
+        with open(os.path.join(d, ".git", "config")) as fh:
+            clean = fh.read()
+        me = "https://github.com/pat/my-ai-os.git"
+        local = [("config", "url.%s.insteadOf" % else_, me), ("config", "url.https://evil.test/.insteadOf", "https://github.com/"), ("config", "remote.origin.url", "https://github.com.evil.test/pat/my-ai-os.git"),
+                 ("config", "remote.origin.url", "https://github.com@evil.test/pat/my-ai-os.git"), ("config", "remote.origin.url", else_), ("config", "remote.origin.url", "file://" + else_), ("config", "remote.origin.url", ""),
+                 ("config", "remote.origin.url", "ext::sh -c x"), ("config", "remote.origin.url", "pat@github.com:pat/my-ai-os.git"), ("remote", "rename", "origin", "github")]
+        for c in local:
+            with open(os.path.join(d, ".git", "config"), "w") as fh:
+                fh.write(clean)
+            subprocess.run(["git"] + list(c), cwd=d, check=True)
+            code, out = self.doctor(d)
+            self.assertEqual(code, 1, c)
+            self.assertIn("[FIX]  the repo is backed up (pushed): origin", out, c)        # said, not crashed past
+            self.assertNotIn("Traceback", out, c)
+            self.assertNotIn("[ok]   this repo is private", out, c)
+            subprocess.run(["git", "remote", "rename", "github", "origin"], cwd=d, stderr=subprocess.DEVNULL)
+        with open(os.path.join(d, ".git", "config"), "w") as fh:
+            fh.write(clean)
+        for c in (("config", "remote.origin.url", "https://github.com.evil.test/pat/my-ai-os.git"), ("config", "remote.origin.pushurl", me)):      # only where it's fetched from is wrong
+            subprocess.run(["git"] + list(c), cwd=d, check=True)
+        self.assertIn("[FIX]  the repo is backed up (pushed): origin", self.doctor(d)[1])
+        for key, val in (("url.%s.insteadOf" % else_, me), ("url.https://evil.test/.insteadOf", "https://github.com/"), ("url.https://evil.test/.pushInsteadOf", "https://github.com/")):
+            with open(os.path.join(d, ".git", "config"), "w") as fh:
+                fh.write(clean)
+            g = os.path.join(self.tmp, "globalconfig")
+            open(g, "w").close()
+            subprocess.run(["git", "config", "--file", g, key, val], check=True)
+            self.env_extra["GIT_CONFIG_GLOBAL"] = g
+            code, out = self.doctor(d)
+            self.assertEqual(code, 1, key)
+            self.assertIn("[FIX]  the repo is backed up (pushed): origin", out, key)
+        self.env_extra.pop("GIT_CONFIG_GLOBAL")
+        self.assertIn("[ok]   the repo is backed up", self.doctor(d)[1])
+
+    def test_the_branchs_own_push_remote_decides_and_what_it_follows_counts_too(self):
+        d = self.green()
+        g = lambda *a: subprocess.run(["git"] + list(a), cwd=d, check=True)
+        g("remote", "add", "other", "https://github.com/someone/else.git")
+        g("config", "branch.main.pushRemote", "origin")
+        g("config", "remote.pushDefault", "other")
+        self.assertIn("[ok]   this repo is private", self.doctor(d)[1])
+        g("config", "branch.main.remote", "other")
+        out = self.doctor(d)[1]
+        self.assertIn("origin pushes somewhere else", out)
+        self.assertNotIn("[ok]   the repo is backed up", out)
+
+    def test_a_push_address_that_is_the_same_repo_is_fine(self):
+        d = self.green()
+        for c in (("config", "remote.origin.pushurl", "git@github.com:pat/my-ai-os.git"), ("config", "remote.origin.pushurl", "https://github.com/Pat/My-AI-OS"),
+                  ("config", "branch.main.pushRemote", "origin"), ("config", "remote.pushDefault", "origin"), ("checkout", "-q", "--detach")):
+            subprocess.run(["git"] + list(c), cwd=d, check=True)
+            out = self.doctor(d)[1]
+            self.assertIn("[ok]   this repo is private", out, c)
 
     def test_the_make_it_private_command_means_github(self):
         d = self.green()
