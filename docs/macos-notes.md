@@ -11,7 +11,7 @@ Files read: `install.sh`, `tools/aios-doctor`, `tests/` (all three test files, t
 ## Summary
 
 22 issues found, 12 fixed, 10 left (each says why). Fixed ones are covered by `tests/test_macos_portability.py`
-(24 tests; the whole suite is 60 tests, all pass on Linux).
+(24 tests; the whole suite was 60 tests then, all passing on Linux (run `tools/run-tests` for today's count)).
 
 | # | Where | Status |
 |---|---|---|

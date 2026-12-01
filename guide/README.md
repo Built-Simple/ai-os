@@ -6,6 +6,8 @@ Markdown in a repo you own, and it isn't made or endorsed by Anthropic.
 A free course that your own agent takes you through. It does the work; you do only the steps under **You**; a command proves each
 lesson before the next one opens.
 
+**No repo of your own yet?** Do [GETTING-STARTED.md](../GETTING-STARTED.md) first: install Claude Code, run the installer, then come back.
+
 **Start:** open your agent in this folder and say **"continue the guide."** It runs `python3 tools/guide next`. You can stop any
 time and say the same thing later.
 

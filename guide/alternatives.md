@@ -24,8 +24,7 @@ Your rules and memory are Markdown files. They move with you.
 | Free forever | An open-source agent such as opencode or Goose, on a local model | h to install; d to retest your prompts |
 | Swap-in | OpenAI Codex CLI or Gemini CLI, on your own plan or key | h to d |
 
-What you change: the instruction file name (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`). The template generates each from
-one source of rules. Claude Code is the reference. Other harnesses are previews until run on a real machine. Check
+What you change: the instruction file name (`CLAUDE.md`, `AGENTS.md`, `GEMINI.md`). The template shows how to keep them as one source; you or your agent write each file. Claude Code is the reference. Other harnesses are previews until run on a real machine. Check
 each one's terms of use before unattended use.
 
 ## The machine
