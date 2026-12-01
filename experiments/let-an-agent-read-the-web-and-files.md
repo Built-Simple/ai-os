@@ -34,6 +34,14 @@ It runs in a container of its own, on the home network only. A skill for the age
 
 Why, or good to know: Docker would not start in that kind of container, so it runs on Node.
 
+## Have an agent find big files kept on more than one disk
+
+**Worked** (2026-10). Tool: Antigravity CLI (agy). Cost: not recorded.
+
+It listed 217 groups of files over 1 GiB with the same name and exactly the same size on two or more disks: about 2.19 TiB in extra copies.
+
+Why, or good to know: Same name and size is a candidate and not proof, and the report says so at the top: nothing was compared byte for byte, moved or deleted. Compare a checksum before removing any.
+
 ## Have a new agent find where the setup papers would leave it stuck
 
 **Worked** (2026-10). Tool: Antigravity CLI (agy), gemini-3.8-flash. Cost: not recorded.

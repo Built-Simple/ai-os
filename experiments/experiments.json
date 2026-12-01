@@ -498,5 +498,95 @@
   "what": "Uncapped, the processor reaches 95 degrees C within ten seconds of a heavy load. Capped at 4.2 GHz it sits at about 61. Using fewer cores did nothing. A power limit took one graphics card from 81-83 degrees to 68.",
   "why": "Those numbers are with working fans. The real fault that day was three cooler fans plugged into a graphics card, which nothing drives on Linux: their lights were on and they did not turn. Look at temperatures before the first heavy job, and print every fan sensor. The limits were lost at restart.",
   "cost": "free"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Render a short 3D cutaway with no graphics card",
+  "tool": "three.js in headless Chromium, its software renderer, and FFmpeg",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "An 18-second clip of 540 frames at 1080x1920 took 177 seconds, about 0.33 seconds a frame. A later version with soft shadows and blur took about 1.1 seconds a frame. Our notes say two runs give the same bytes.",
+  "why": "Every frame is worked out from its number alone, so it can be made again exactly. The versions of three.js and of the browser are fixed, and nothing loads from the web.",
+  "cost": "free programs"
+ },
+ {
+  "group": "Make a video, a picture or a sound",
+  "job": "Move the voice of short videos from an online service to your own computer, and check every line",
+  "tool": "Kokoro for the voice, faster-whisper to listen to it",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "The online voice (edge-tts) had stopped working after five videos. Now each line is written down by a second model and said again until it matches the script. On four later videos of another series the match was 0.978 to 0.989.",
+  "why": "The same check measures speed: the earlier videos ran at 167 to 219 words a minute, and the first with the new voice at 146. Its score did not go up with it. Our notes don't say why the online voice stopped.",
+  "cost": "free models"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Test that a file sync works by timing how long the newest file took to arrive",
+  "tool": "A script of ours: Google Drive to a git repository",
+  "outcome": "failed",
+  "date": "2026-10",
+  "what": "The test said all was well on 29 October: the newest file had arrived at once. The sync had been stopped since the day before and stayed stopped for about 46 hours. A test of files that did arrive cannot see the ones that did not.",
+  "why": "The next idea, the age of the newest commit, also proved nothing: seven hours old only meant that nothing had changed. What did work is a time stamp the sync leaves after every round that ends well. The cause was another push landing during the minute a round takes.",
+  "cost": "free"
+ },
+ {
+  "group": "Check work before it goes out",
+  "job": "Check a domain's new DNS records by asking the new name servers before switching",
+  "tool": "Cloudflare, two accounts",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "Every Cloudflare name server we asked, an unrelated one as well, gave the records of the zone in use now, not of the new one waiting. So asking them before the switch shows the old records, and comparing the two pairs after it proves nothing.",
+  "why": "Compare the records through the API, and put one marker record only in the new zone. This was found while planning: the move itself had not been made.",
+  "cost": "free"
+ },
+ {
+  "group": "Give an agent new skills",
+  "job": "Add a second command-line way to reach Gemini, named in a research note",
+  "tool": "npm package gemini-api; Gemini API with a free key",
+  "outcome": "failed",
+  "date": "2026-11",
+  "what": "The package with that name is a client for the Gemini cryptocurrency exchange, published by an individual, and not a Google program. The task was written from the note, and could not be done as written. Asking Google's address directly with the key did work, in about 28 seconds the first time and 13 the next.",
+  "why": "An agent's research note gave a real-sounding name. Look at who publishes a package before installing it. The first calls came back with error 503, too busy.",
+  "cost": "free tier"
+ },
+ {
+  "group": "Give an agent new skills",
+  "job": "Use two design skill sets to make a three-second title card",
+  "tool": "design-dna and Genjutsu for Claude Code, headless Chromium, FFmpeg",
+  "outcome": "worked",
+  "date": "2026-11",
+  "what": "A measuring script took an 8-colour palette from our own frames, the type and movement rules came from the other set, and 60 frames were rendered to a clip on the first try.",
+  "why": "The colour check compares with the whole picture and reported a large difference on a title card, so it helps only with the same kind of picture. An earlier reading had said skip, because it believed the computer had no browser. We read the files first, kept to fixed versions and left out the part that starts many agents.",
+  "cost": "free"
+ },
+ {
+  "group": "Keep an agent or a job running",
+  "job": "Let several waiting jobs share a computer in place of one at a time",
+  "tool": "A lock script of ours with three places and priorities",
+  "outcome": "worked",
+  "date": "2026-11",
+  "what": "In a simulation with eight jobs the whole round took 15.5 seconds with three places and 41.9 with one. The longest wait was 10.0 seconds against 36.4.",
+  "why": "Each simulated job only sleeps for 5 seconds, so it says nothing about jobs slowing each other down. One place is kept for short jobs. There is no ageing: a steady stream of high-priority jobs can hold back the rest.",
+  "cost": "free"
+ },
+ {
+  "group": "Look at numbers without fooling yourself",
+  "job": "Build a small test to choose between ways of searching saved notes",
+  "tool": "Ten made-up notes, five questions and a plain keyword search",
+  "outcome": "partly",
+  "date": "2026-10",
+  "what": "The runner works and the plain keyword search got five of five. So the test was too easy: it cannot tell a better search from the plain one.",
+  "why": "A test the simplest way already passes chooses nothing. It needs questions that share no words with the note. \"Last spring\" was matched as words, with no reading of dates.",
+  "cost": "free"
+ },
+ {
+  "group": "Let an agent read the web and files",
+  "job": "Have an agent find big files kept on more than one disk",
+  "tool": "Antigravity CLI (agy)",
+  "outcome": "worked",
+  "date": "2026-10",
+  "what": "It listed 217 groups of files over 1 GiB with the same name and exactly the same size on two or more disks: about 2.19 TiB in extra copies.",
+  "why": "Same name and size is a candidate and not proof, and the report says so at the top: nothing was compared byte for byte, moved or deleted. Compare a checksum before removing any.",
+  "cost": "not recorded"
  }
 ]

@@ -26,6 +26,14 @@ The old check passed models that a person could see were wrong. The strict one f
 
 Why, or good to know: The old one allowed pairs by wildcard, called every contact under 2 cm a fit, looked at one pose only, and compared nothing with real sizes.
 
+## Check a domain's new DNS records by asking the new name servers before switching
+
+**Didn't work** (2026-11). Tool: Cloudflare, two accounts. Cost: free.
+
+Every Cloudflare name server we asked, an unrelated one as well, gave the records of the zone in use now, not of the new one waiting. So asking them before the switch shows the old records, and comparing the two pairs after it proves nothing.
+
+Why, or good to know: Compare the records through the API, and put one marker record only in the new zone. This was found while planning: the move itself had not been made.
+
 ## Try a deploy checklist that a program enforces, on an old change
 
 **Partly worked** (2026-10). Tool: A script of ours and Gemini as the reviewer. Cost: not recorded.
