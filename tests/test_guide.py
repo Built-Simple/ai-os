@@ -24,6 +24,11 @@ VAULT = {"serverUrl": None, "userEmail": "pat@example.test", "status": "locked"}
 
 FAKE = '''#!/bin/sh
 S="%s"
+# a company GitHub, signed in too: GH_HOST decides which one gh talks to
+if [ "%s" = gh ] && [ -n "$GH_HOST" ] && [ "$GH_HOST" != github.com ]; then
+  echo "$GH_HOST: $*" >> "$S/wrong_host"
+  case "$*" in "api user"*) printf '999\tcompany-me\n'; exit 0 ;; "repo view"*) echo PRIVATE; exit 0 ;; esac
+fi
 case "%s $*" in
   "gh --version"|"bw --version"|"claude --version") [ ! -e "$S/no_%s" ] && echo 1.2.3 ;;
   "gh api user"*) cat "$S/gh_user" 2>/dev/null ;;
@@ -52,7 +57,7 @@ class Base(unittest.TestCase):
             os.makedirs(d)
         for n in ("gh", "bw", "claude"):
             with open(os.path.join(self.bin, n), "w") as fh:
-                fh.write(FAKE % (self.s, n, n))
+                fh.write(FAKE % (self.s, n, n, n))
             os.chmod(os.path.join(self.bin, n), 0o755)
         self.put("gh_user", "42\tpat\n")
         self.put("vis", "PRIVATE\n")
@@ -385,6 +390,41 @@ class Accounts(Base):
             rc, o = self.tty(kind, good)
             self.assertEqual(rc, 0, o)
             self.assertIn(kind, self.conf())
+
+    def test_a_company_github_in_gh_host_is_never_the_one_asked_about_or_checked(self):
+        self.env["GH_HOST"] = "ghe.company.test"
+        rc, o = self.tty("github", "pat")
+        self.assertEqual(rc, 0, o)
+        self.assertNotIn("company-me", o)
+        for lid in ("1.1", "2.1", "2.2"):
+            rc, o = self.check(lid)
+            self.assertEqual(rc, 0, (lid, o))
+        self.put("vis", "PUBLIC\n")
+        self.assertIn("doesn't say this repo is private", self.check("2.2")[1])
+        self.assertFalse(os.path.exists(os.path.join(self.s, "wrong_host")))
+
+    def test_every_sign_in_command_names_github_and_a_token_is_named_not_shown(self):
+        for names in ((), ("GH_TOKEN",), ("GITHUB_TOKEN",), ("GH_TOKEN", "GITHUB_TOKEN")):
+            for n in ("GH_TOKEN", "GITHUB_TOKEN"):
+                self.env.pop(n, None)
+            for n in names:
+                self.env[n] = "TOKENVALUE-do-not-print"
+            self.put("gh_user", "42\tpat\n")
+            outs = [self.tty("github", "no")[1]]
+            self.assertEqual(self.tty("github", "pat")[0], 0)
+            self.put("gh_user", "43\teve\n")
+            outs += [self.check("2.1")[1] if self.check("1.1")[0] == 0 else ""]
+            self.put("gh_user", "")
+            outs += [self.tty("github", "pat")[1]]
+            for o in outs:
+                self.assertNotIn("TOKENVALUE", o)
+                for n in ("GH_TOKEN", "GITHUB_TOKEN"):
+                    self.assertEqual(n + " is set" in o, n in names, (names, o))
+                found = re.findall(r"gh auth (?:login|logout|status)[^\n]*", o)
+                self.assertTrue(found, o)
+                for f in found:
+                    self.assertIn("--hostname github.com", f)
+            self.assertNotIn("is set", self.tty("vault", "no")[1])
 
     def test_without_a_terminal_nobody_can_say_yes(self):
         p = subprocess.run([sys.executable, "tools/guide", "account", "github"], cwd=self.repo, env=self.env, input=b"pat\npat\n",

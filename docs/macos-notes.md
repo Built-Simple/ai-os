@@ -194,7 +194,7 @@ them (`brew install bitwarden-cli`; `brew install --cask 1password-cli`) *(from 
 
 ### 22. Doctor fix lines do not mention Homebrew
 `check_git`: "install git (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git)."; `check_github`:
-"install it from https://cli.github.com, then run: gh auth login". Text only. Left so the Linux output is unchanged.
+"install it from https://cli.github.com, then run: gh auth login --hostname github.com --web". Text only. Left so the Linux output is unchanged.
 
 ## What a real Mac run should record
 

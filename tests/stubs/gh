@@ -9,14 +9,20 @@ fi
 case "$1 $2" in
   "api user") [ "${STUB_GH_AUTH:-1}" = 1 ] || exit 4
     if [ -n "$STUB_GH_USER_FILE" ]; then cat "$STUB_GH_USER_FILE"; else printf '42\tpat\n'; fi; exit 0 ;;
-  "auth status") [ "${STUB_GH_AUTH:-1}" = 1 ]; exit $? ;;
+  "auth status") # with no host named, real gh answers for every host that is signed in
+    case " $* " in *" --hostname github.com "*) ;; *) echo "NO HOST: gh $*" >> "$STUB_LOG"; exit 0 ;; esac
+    [ "${STUB_GH_AUTH:-1}" = 1 ]; exit $? ;;
   "repo create")
     name="${3##*/}"
     mkdir -p "$name" && cp -R "$STUB_TEMPLATE/." "$name/" && rm -rf "$name/.git"
     (cd "$name" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A \
       && git -c user.name=t -c user.email=t@example.test commit -q -m init \
-      && git remote add origin "$STUB_REMOTE" && git push -q -u origin main) >/dev/null 2>&1
+      && git remote add origin "https://github.com/$3.git" && git config remote.origin.pushurl "$STUB_REMOTE" \
+      && git push -q -u origin main) >/dev/null 2>&1
     exit 0 ;;
-  "repo view") echo "${STUB_GH_PRIVATE:-true}"; exit 0 ;;
+  "repo view") # with no repo named (or another one), it's some other repo's answer: the opposite
+    if [ "$3" = "${STUB_GH_REPO:-pat/my-ai-os}" ]; then echo "${STUB_GH_PRIVATE:-true}"
+    else echo "WRONG REPO: gh $*" >> "$STUB_LOG"; [ "${STUB_GH_PRIVATE:-true}" = true ] && echo false || echo true; fi
+    exit 0 ;;
 esac
 exit 0
