@@ -8,6 +8,8 @@ import re
 import shutil
 import subprocess
 import sys
+import time
+import types
 import unittest
 import xml.dom.minidom
 from unittest import mock
@@ -20,6 +22,16 @@ TOOL = os.path.join(TG.ROOT, "tools", "team")
 _l = importlib.machinery.SourceFileLoader("team_tool", TOOL)
 T = importlib.util.module_from_spec(importlib.util.spec_from_loader("team_tool", _l))
 _l.exec_module(T)
+
+
+def naps(nap):
+    """Replace the sleep tools/team calls, under its own name, and nobody else's: subprocess sleeps too while it waits, and
+    with time.sleep itself patched a run failed now and then (2026-11-30)."""
+    own = types.SimpleNamespace(**{k: v for k, v in vars(time).items() if not k.startswith("__")})
+    own.sleep = nap
+    return mock.patch.object(T, "time", own)
+
+
 TEAM = {"main": "Main", "projects": [{"slug": "mail", "name": "Mail"}, {"slug": "site", "name": "My site"}]}
 CTL = '''#!/bin/sh
 echo "$(basename "$0") $*" >> "%s/ctl.log"
@@ -351,7 +363,7 @@ class Chat(Base):
             waits.append(s)
             if len(waits) == 8:
                 raise KeyboardInterrupt
-        with mock.patch.object(T.time, "sleep", nap), self.assertRaises(KeyboardInterrupt):
+        with naps(nap), self.assertRaises(KeyboardInterrupt):
             T.cmd_run(T.find_top(), "mail")
         self.assertEqual(waits, [10, 20, 40, 80, 160, 300, 300, 300])
 
@@ -488,6 +500,53 @@ class Findings(Base):
         rc, o = self.t("down")
         self.assertEqual((rc, self.units()), (0, []), o)
 
+    def test_a_patched_nap_is_only_the_tools_own(self):
+        def nap(_):
+            raise RuntimeError("somebody else's nap")
+        with naps(nap):
+            # it has closed its output and still runs, so subprocess sleeps until it ends
+            self.assertEqual(T.sh(["sh", "-c", "exec >&- 2>&-; sleep 0.3"], timeout=20)[0], 0)
+            self.assertRaises(RuntimeError, T.time.sleep, 1)
+            self.assertGreater(T.time.time(), 0)
+        self.assertIs(T.time, time)
+
+    def test_a_chat_with_no_conversation_waits_a_minute_and_looks_again(self):
+        self.ready()
+        self.t("up")
+        waits = []
+
+        def nap(s):
+            waits.append(s)
+            if len(waits) == 2:
+                raise KeyboardInterrupt
+        with naps(nap), self.assertRaises(KeyboardInterrupt):
+            T.cmd_run(T.find_top(), "mail")
+        self.assertEqual(waits, [60, 60])
+
+    def test_sh_never_naps_itself(self):
+        self.assertEqual([n for n in T.sh.__code__.co_names if n in ("time", "sleep")], [])
+
+    def test_no_suite_patches_what_everybody_shares(self):
+        shared = re.compile(r"""patch\.object\(\s*(?:\w+\.)*(?:time|subprocess)\s*,|patch\(\s*["'](?:\w+\.)*(?:time|subprocess)\.|(?<![\w.])(?:\w+\.)?(?:time|subprocess)\.\w+\s*=(?!=)""")
+        for bad in ('mock.patch.object(T.time, "sleep", nap)', "patch('time.sleep')", "time.sleep = nap", "T.subprocess.run = x", "mock.patch.object(subprocess, 'run')"):  # a sample
+            self.assertTrue(shared.search(bad), bad)
+        for fine in ('mock.patch.object(T, "time", own)', "x = time.time()", "sleep=time.sleep", "if time.x == 1:", "own.sleep = nap"):
+            self.assertFalse(shared.search(fine), fine)
+        # ours by name: in somebody's own repo their tests are none of our business
+        for n in ("recipes/agent-email/test_recipe.py", "recipes/crm-connectors/test_recipe.py",
+                "recipes/crm-free/test_recipe.py", "recipes/drive-for-big-files/test_verified_copy.py",
+                "recipes/git-as-bus/handoff/test_handoff.py", "recipes/new-employee-accounts/test_recipe.py",
+                "recipes/remote-control/test_remote_control.py", "recipes/reorder-check/test_reorder.py",
+                "recipes/supplier-catalog-mcp/tests/test_catalog.py", "tests/test_check_history.py",
+                "tests/test_guide.py", "tests/test_install_and_doctor.py", "tests/test_macos_portability.py",
+                "tests/test_run_tests.py", "tests/test_team.py", "tests/test_workflows.py"):
+            if not os.path.exists(os.path.join(TG.ROOT, n)):      # somebody took a recipe out of their repo
+                continue
+            with open(os.path.join(TG.ROOT, n)) as fh:
+                for i, line in enumerate(fh, 1):
+                    if "# a sample" not in line:
+                        self.assertFalse(shared.search(line), "%s:%d" % (n, i))
+
     def test_hello_and_run_refuse_root_and_start_nothing(self):
         self.ready()
         self.assertEqual(self.t("up")[0], 0)
@@ -502,7 +561,7 @@ class Findings(Base):
             for argv in (["hello"], ["run", "main"]):
                 def nap(_):
                     raise RuntimeError("it would keep a chat running as root")
-                with mock.patch.object(T.time, "sleep", nap):
+                with naps(nap):
                     rc, o = self.t(*argv)
                 self.assertEqual(rc, 1, argv)
                 self.assertIn("root", o)
