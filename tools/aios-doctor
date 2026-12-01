@@ -126,6 +126,7 @@ def check_git(r):
     return False
 
 
+PUSH_LOOK = 'look at: git remote -v   and: git config --get-regexp "push|remote|url"'
 ORIGIN_RE = re.compile(r"\A(?:https://github\.com/|git@github\.com:)([A-Za-z0-9_-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?\n?\Z")
 
 
@@ -160,6 +161,24 @@ def is_git_repo(d):
     return code == 0
 
 
+def pushes_elsewhere(d, repo):
+    """Does  git push  here go anywhere but this repo? The remote is the branch's pushRemote, else remote.pushDefault, else the
+    branch's own, else origin; and origin can have push addresses of its own (pushurl, pushInsteadOf, a second url)."""
+    code, b = run(["git", "symbolic-ref", "--short", "-q", "HEAD"], cwd=d)
+    b = b.strip() if code == 0 else ""
+    get = lambda k: (lambda c, v: v.strip() if c == 0 else "")(*run(["git", "config", "--get", k], cwd=d))
+    # what the branch follows has to be origin too: "pushed" is counted against that
+    if (b and (get("branch.%s.pushRemote" % b))) not in ("", "origin"):
+        return True
+    if not (b and get("branch.%s.pushRemote" % b)) and get("remote.pushDefault") not in ("", "origin"):
+        return True
+    if b and get("branch.%s.remote" % b) not in ("", "origin"):
+        return True
+    code, urls = run(["git", "remote", "get-url", "--push", "--all", "origin"], cwd=d)
+    found = [ORIGIN_RE.match(u) for u in urls.splitlines()]
+    return code != 0 or not found or not all(m and (m.group(1) + "/" + m.group(2)).lower() == repo.lower() for m in found)
+
+
 def check_private(r, d, signed_in, has_remote):
     name = "this repo is private"
     if not has_remote:
@@ -179,6 +198,9 @@ def check_private(r, d, signed_in, has_remote):
         r.bad(name, "origin isn't on github.com (or isn't a plain https or git@ address), so this can't be checked.", "look at: git remote -v")
         return
     repo = "%s/%s" % m.groups()
+    if pushes_elsewhere(d, repo):
+        r.bad(name, "origin pushes somewhere else (or the address is written in a way this doesn't know), so this can't be checked.", PUSH_LOOK)
+        return
     code, out = run(["gh", "repo", "view", repo, "--json", "isPrivate", "-q", ".isPrivate"],
                     cwd=d, timeout=30)
     out = out.strip().lower()
@@ -255,6 +277,14 @@ def check_backup(r, d):
     if code != 0:
         r.bad(name, "this branch is not linked to a remote branch.",
               "git push -u origin HEAD")
+        return True
+    code, url = run(["git", "remote", "get-url", "origin"], cwd=d)
+    m = ORIGIN_RE.match(url) if code == 0 else None
+    if not m:      # git's own answer, rewrites in its settings included: anything that isn't a GitHub repo is never "backed up"
+        r.bad(name, "origin isn't on github.com (or isn't a plain https or git@ address), so this can't be checked.", PUSH_LOOK)
+        return True
+    if pushes_elsewhere(d, "%s/%s" % m.groups()):
+        r.bad(name, "origin pushes somewhere else (or the address is written in a way this doesn't know), so this can't be checked.", PUSH_LOOK)
         return True
     code, n = run(["git", "rev-list", "--count", "@{u}..HEAD"], cwd=d)
     n = n.strip() or "0"

@@ -17,8 +17,8 @@ case "$1 $2" in
     mkdir -p "$name" && cp -R "$STUB_TEMPLATE/." "$name/" && rm -rf "$name/.git"
     (cd "$name" && git init -q && git symbolic-ref HEAD refs/heads/main && git add -A \
       && git -c user.name=t -c user.email=t@example.test commit -q -m init \
-      && git remote add origin "https://github.com/$3.git" && git config remote.origin.pushurl "$STUB_REMOTE" \
-      && git push -q -u origin main) >/dev/null 2>&1
+      && git remote add origin "https://github.com/$3.git" && git push -q "$STUB_REMOTE" main \
+      && git update-ref refs/remotes/origin/main main && git branch -q -u origin/main) >/dev/null 2>&1
     exit 0 ;;
   "repo view") # with no repo named (or another one), it's some other repo's answer: the opposite
     if [ "$3" = "${STUB_GH_REPO:-pat/my-ai-os}" ]; then echo "${STUB_GH_PRIVATE:-true}"

@@ -55,7 +55,9 @@ EOF
   echo "--- c) install.sh again (must be safe)"; run bash "$ROOT/install.sh" --dir "$H/my-ai-os" | sed -n '/== 3/,/== 5/p'; 
   echo "--- d) fill in the rules (what the person's agent does), push, then aios-doctor"
   ( cd "$H/my-ai-os" && for f in CLAUDE.md AGENTS.md; do printf '# Rules\nFilled in (test data).\n' > "$f"; done \
-    && git add -A && git commit -q -m "docs: fill in my rules" && git push -q )
+    && git add -A && git commit -q -m "docs: fill in my rules" \
+    && git push -q "$WORK/remote$N.git" main && git update-ref refs/remotes/origin/main main \
+    && [ "$(git -C "$WORK/remote$N.git" rev-parse main)" = "$(git rev-parse HEAD)" ] ) || { echo "FAIL: the stand-in remote doesn't hold the work"; FAIL=1; }    # what a push to origin would do; there is no network
   run python3 "$H/my-ai-os/tools/aios-doctor" --dir "$H/my-ai-os"; c=$?; echo "[doctor exit $c]"
   [ $c = 0 ] || { echo "(the stub password manager is absent: a note, not a failure; any other FIX is a failure)"; FAIL=1; }
   echo "--- repo creations by the stub gh: $(grep -c 'repo create' "$WORK/calls$N.log") (expected 1)"
