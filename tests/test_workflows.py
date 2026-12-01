@@ -105,6 +105,29 @@ class WorkflowTests(unittest.TestCase):
         self.assertEqual(conditions, ["    if: github.repository == 'Built-Simple/ai-os'"])
         self.assertLess(job.index(conditions[0]), job.index("    steps:"))
 
+    def test_every_recipe_is_in_the_readme_once_and_the_count_is_right(self):
+        # ours by name: somebody's own recipe in their own repo is their business
+        ours = ["agent-email", "crm-connectors", "crm-free", "drive-for-big-files", "git-as-bus", "new-employee-accounts", "remote-control", "reorder-check", "supplier-catalog-mcp"]
+        t = read("README.md")
+        self.assertEqual(t.count("- `recipes/"), 1)
+        for n in ours:
+            self.assertEqual(t.count("`%s/`" % n), 1, n)
+            self.assertTrue(os.path.isdir(os.path.join(ROOT, "recipes", n)), n)
+        self.assertIn("nine of them", t)
+        self.assertEqual(len(ours), 9)
+
+    def test_no_page_says_what_is_not_so(self):
+        for f, bad in ((("GETTING-STARTED.md",), ("workflows we have built and use", "from the list in `profiles", "Text only here", "harness", "the only wiring")),
+                       (("README.md",), ("clean-room", "throwaway Linux", "generated from one source")),
+                       (("guide", "alternatives.md"), ("The template generates",)), (("templates", "AGENTS.md"), ("generated from it",))):
+            t = " ".join(read(*f).split())
+            for b in bad:
+                self.assertNotIn(b, t, f)
+        self.assertIn("](../GETTING-STARTED.md)", read("guide", "README.md").split("**Start:**")[0])
+        for n in ("codex", "gemini", "opencode", "goose"):
+            self.assertIn("`%s`" % n, read("GETTING-STARTED.md"))
+            self.assertIn("  %s)" % n, read("install.sh"))
+
     def test_no_page_promises_a_tool_the_template_does_not_have(self):
         for f in (("GETTING-STARTED.md",), ("guide", "0.1-what-an-ai-os-is.md")):
             t = " ".join(read(*f).split())

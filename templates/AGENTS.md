@@ -2,7 +2,7 @@
 
 <!-- Template for harnesses that read AGENTS.md. The rules are the same as CLAUDE.md. Do not fork them. -->
 
-Rules for <OWNER>'s agents at <BUSINESS> live in one source. This file is generated from it. If you are an agent
+Rules for <OWNER>'s agents at <BUSINESS> live in one source. Keep this file in step with it. If you are an agent
 reading this, load these in order and follow them as written:
 
 1. `CLAUDE.md` (the full rules; the same text applies to you whatever your harness).

@@ -3,7 +3,7 @@
 #
 # What it does: checks git and the GitHub CLI, makes (or reuses) your private
 # repo from the template, copies the rules templates into place if they are not
-# there yet, prints the official install command for your AI harness, and ends
+# there yet, prints the official install command for your agent program, and ends
 # by running aios-doctor.
 #
 # What it never does: ask for or store a password or token, run sudo, or pipe a
@@ -269,7 +269,7 @@ for f in CLAUDE.md AGENTS.md; do
 done
 
 # ---- 5. harness ------------------------------------------------------------
-step "5. Your AI harness ($HARNESS)"
+step "5. Your agent program ($HARNESS)"
 case "$HARNESS" in
   claude)   CMD=claude;   INSTALL="see https://code.claude.com/docs for the current official install command (for example: npm install -g @anthropic-ai/claude-code)"; SIGNIN="run  claude  and choose your own plan or key when it asks" ;;
   codex)    CMD=codex;    INSTALL="npm install -g @openai/codex   (check https://github.com/openai/codex for the current command)"; SIGNIN="run  codex  and sign in with your own account or key" ;;
@@ -304,13 +304,13 @@ elif ! python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)'
 else
   python3 "$DOCTOR" --dir "$DIR"; DOC=$?
   if [ "$DOC" != 0 ]; then
-    say; say "A first run normally has a few items to fix (the rules file has blanks, you may not have signed in to your harness yet). Do them in order and run  python3 $DOCTOR --dir $DIR  again."
+    say; say "A first run normally has a few items to fix (the rules file has blanks, you may not have signed in to your agent program yet). Do them in order and run  python3 $DOCTOR --dir $DIR  again."
   fi
 fi
 
 step "Next"
 say "   1. cd $DIR"
-say "   2. Open your harness there and say: read setup/intake.md, interview me, then fill in CLAUDE.md and AGENTS.md."
+say "   2. Open your agent program there and say: read setup/intake.md, interview me, then fill in CLAUDE.md and AGENTS.md."
 say "   3. Save your work:  git add -A && git commit -m \"docs: fill in my rules\" && git push"
 if [ -n "$ADDED" ]; then
   say "   macOS PATH (untested on a real Mac): to keep$ADDED on your PATH, add a line like"

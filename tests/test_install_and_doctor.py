@@ -612,7 +612,7 @@ class InstallTests(Base):
             self.assertEqual(code, 0, out)
             self.assertIn("not signed in: account unknown", out)
             self.assertNotIn("a real run would stop before", out)
-            for part in ("would run: (cd", "gh repo create my-ai-os --private", "4. Rules files", "would copy templates/CLAUDE.md", "5. Your AI harness", "6. Health check", "== Next"):
+            for part in ("would run: (cd", "gh repo create my-ai-os --private", "4. Rules files", "would copy templates/CLAUDE.md", "5. Your agent program", "6. Health check", "== Next"):
                 self.assertIn(part, out)
             self.assertNotIn("repo create", self.calls())
             self.assertFalse(os.path.exists(os.path.join(self.home, "my-ai-os")))
