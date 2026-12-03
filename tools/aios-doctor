@@ -5,7 +5,8 @@ Each check says what it found and, if something is wrong, ONE fix line.
 It prints names and versions only: never a token, never file content.
 Exit 0 only if every required check passes.
 
-Usage: aios-doctor [--dir PATH] [--offline]
+Usage: aios-doctor [--dir PATH] [--offline] [--local]
+       --local skips every check that needs the network (GitHub sign-in, visibility, release).
 Env:   AIOS_UPSTREAM  git URL or path to read release tags from
        (default: the public template).
 """
@@ -147,12 +148,12 @@ def check_github(r):
     s = gh_signed_in()
     if s is None:
         r.bad("GitHub is signed in", "the GitHub CLI (gh) was not found.",
-              "install it from https://cli.github.com, then run: gh auth login --hostname github.com --web" + token_note())
+              "install it from https://cli.github.com, then run: gh auth login --hostname github.com --web --git-protocol https" + token_note())
     elif s:
         r.ok("GitHub is signed in")
     else:
         r.bad("GitHub is signed in", "gh is installed but not signed in.",
-              "run: gh auth login --hostname github.com --web" + token_note())
+              "run: gh auth login --hostname github.com --web --git-protocol https" + token_note())
     return s
 
 
@@ -186,7 +187,7 @@ def check_private(r, d, signed_in, has_remote):
               "create it: GH_HOST=github.com gh repo create <name> --private --source . --push")
         return
     if not signed_in:
-        r.bad(name, "cannot tell until GitHub is signed in.", "run: gh auth login --hostname github.com --web" + token_note())
+        r.bad(name, "cannot tell until GitHub is signed in.", "run: gh auth login --hostname github.com --web --git-protocol https" + token_note())
         return
     # Name the repo. Left to itself gh picks a remote (upstream before origin) and answers for that one.
     code, url = run(["git", "remote", "get-url", "origin"], cwd=d)
@@ -343,21 +344,23 @@ def main(argv=None):
     ap = argparse.ArgumentParser(prog="aios-doctor", description=__doc__.split("\n")[0])
     ap.add_argument("--dir", default=".", help="the AI OS repo (default: here)")
     ap.add_argument("--offline", action="store_true", help="skip the release check")
+    ap.add_argument("--local", action="store_true", help="skip every check that needs the network")
     a = ap.parse_args(argv)
     d = os.path.abspath(a.dir)
     PATH_ADDED[:] = extend_path()
     r = Report()
     print("aios-doctor: checking %s\n" % os.path.basename(d))
     git_ok = check_git(r)
-    signed_in = check_github(r)
+    signed_in = None if a.local else check_github(r)
     if git_ok and os.path.isdir(d) and is_git_repo(d):
         has_remote = bool(run(["git", "remote"], cwd=d)[1].strip())
-        check_private(r, d, signed_in, has_remote)
+        if not a.local:
+            check_private(r, d, signed_in, has_remote)
         check_rules(r, d)
         check_harness(r)
         check_password_manager(r)
         check_backup(r, d)
-        check_version(r, d, a.offline)
+        check_version(r, d, a.offline or a.local)
     else:
         r.bad("this folder is an AI OS repo", "%s is not a git repo." % os.path.basename(d),
               "run ./install.sh, or cd into your repo and run aios-doctor again.")

@@ -5,7 +5,7 @@ Usage: guide next               the first lesson that is open and hasn't passed
        guide status             every lesson, re-checked
        guide check 1.2          run one lesson's check; only a pass is written down
        guide skip 2.3 "why"     skip a lesson you don't need (it stays listed)
-       guide branch B C "why"   record the one or two branches your intake picked
+       guide branch B C "why"   record the one or two branches your intake picked (branch lessons have no check)
        guide account github     show which GitHub account this is, ask, stop unless you say it's yours
        guide account vault      the same for Bitwarden
 
@@ -18,8 +18,13 @@ this with no terminal, pipes in an answer, types ahead, or says "done" without a
 being signed in later without you knowing. It does NOT stop an agent running as your user that opens a terminal of its own
 (a pty), reads the question and its code and types the answer, or that writes local/guide/confirmed.json or guide/progress.md itself:
 the same user can do anything this tool can. The row for 3.2 can't be re-run without you (the vault must be unlocked by
-hand), so a recorded 3.2 pass is trusted as written for as long as 3.1 stands. Nothing in a file closes this; only you,
+hand), so a recorded 3.2 pass is trusted as written for as long as 3.1 stands. The same goes for 4.2 (only a real restart
+proves it): a recorded 4.2 pass is kept from then on. 4.1 looks for the running session only in  guide check 4.1 , so
+closing that terminal later doesn't take Part 4 off. Nothing in a file closes this; only you,
 at your own terminal, do. This stops mistakes and wishful "done"s, not a determined agent.
+
+Branch lessons (guide/branch-*.md) have no check. They are principles and practice you read and do with your agent;
+this tool records which one or two you picked and points you to their files, nothing more.
 """
 import sys
 
@@ -40,6 +45,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import time
 
 PROGRESS = "guide/progress.md"
 CONFIRMED = "local/guide/confirmed.json"
@@ -149,7 +155,7 @@ def vault_account():
 
 ACCOUNTS = {"github": github_account, "vault": vault_account}
 SWITCH = {
-    "github": "Sign out:  gh auth logout --hostname github.com\nThen sign in again:  gh auth login --hostname github.com --web\n"
+    "github": "Sign out:  gh auth logout --hostname github.com\nThen sign in again:  gh auth login --hostname github.com --web --git-protocol https\n"
               "Your browser may be signed in to GitHub as someone else: check the name on GitHub's page BEFORE you approve.",
     "vault": "Sign out:  bw logout\nThen sign in again, typing YOUR email:  bw login",
 }
@@ -476,6 +482,181 @@ def c33(r):
     return None if r.committed("docs/incidents/" + names[-1]) else "the drill isn't saved in git yet (commit it)."
 
 
+def dates_in(text):
+    """Every real YYYY-MM-DD in the text, as dates. Made-up ones like 2026-02-30 are left out."""
+    res = []
+    for d in re.findall(r"(?<![0-9])([0-9]{4}-[0-9]{2}-[0-9]{2})(?![0-9])", text or ""):
+        try:
+            res.append(datetime.date(*map(int, d.split("-"))))
+        except ValueError:
+            pass
+    return res
+
+
+def filled(t, h):
+    """The section '## h' is there and its first line has ten characters or more (the same test as the drill in 3.3)."""
+    return re.search(r"^## %s\n+([^#\n].{9,})" % re.escape(h), t or "", re.M) is not None
+
+
+def section_text(t, h):
+    m = re.search(r"^## %s\n(.*?)(?=^## |\Z)" % re.escape(h), t or "", re.M | re.S)
+    return m.group(1) if m else ""
+
+
+# The command line of a Claude Code remote control session: claude ... remote-control, or claude --remote-control.
+REMOTE = r"claude.* (--)?remote-control( |$)"
+
+
+def is_claude(args):
+    """The program itself is claude (or node running Claude Code's cli.js), not a shell or an editor that mentions it."""
+    words = args.split()
+    names = [os.path.basename(w) for w in words[:2]]
+    return bool(names) and (names[0] == "claude" or (names[0].startswith("node") and len(names) > 1 and names[1] in ("cli.js", "claude")))
+
+
+def remote_sessions():
+    """How many remote control sessions of this user are running. Only the count is used: a command line can hold a session id.
+    The shell, python and agent above this check are left out, but not a claude remote-control above it: when the agent runs
+    the check from the phone, that session is the person's only one, and it counts."""
+    code, pids = run(["pgrep", "-u", str(os.getuid()), "-f", REMOTE])
+    n = 0
+    for p in pids.split():
+        if p.isdigit():
+            code, args = run(["ps", "-o", "args=", "-p", p])
+            if code == 0 and is_claude(args.strip()):
+                n += 1
+            # Not counted: anything that isn't claude itself, such as the shell that started this check with
+            # 'remote-control' in its command line. is_claude() is the filter, inside this check's own chain or not.
+    return n
+
+
+WINDOWS_41 = ("not checked on Windows yet. If your phone reaches the session, say so in a skip:  "
+              'python3 tools/guide skip 4.1 "works on Windows, checked from my phone"')
+
+
+def c41(r, live=True):
+    """live=False is the re-check every next and status make: the running session was seen when 4.1 passed, and a closed
+    terminal or a computer that slept doesn't take the lesson back. Only  guide check 4.1  looks for the process."""
+    if os.name == "nt":
+        return WINDOWS_41
+    if live and not shutil.which("pgrep"):
+        return "pgrep isn't on this computer, so I can't see whether a remote control session is running."
+    if live and not remote_sessions():
+        return "no remote control session is running here (start one: lesson 4.1 step 1)."
+    row = None
+    for line in (r.read("docs/live-facts.md") or "").splitlines():
+        cells = [c.strip() for c in line.strip().strip("|").split("|")]
+        if line.lstrip().startswith("|") and len(cells) >= 3 and re.search(r"remote[ -]?control", " ".join(cells[:2]), re.I):
+            row = cells
+    when = [d for d in dates_in(row[-1]) if d <= datetime.date.today()] if row else []
+    if not row or not when or "unverified" in row[-1].lower():
+        return "docs/live-facts.md has no dated row about remote control (the date goes in its last column)."
+    return None if r.committed("docs/live-facts.md") else "docs/live-facts.md isn't saved in git yet (commit it)."
+
+
+def boot_time():
+    """When this computer last started, in seconds since 1970, or None. Linux: btime in /proc/stat. macOS: sysctl kern.boottime."""
+    try:
+        with open("/proc/stat") as fh:
+            for line in fh:
+                if line.startswith("btime "):
+                    return int(line.split()[1])
+    except (OSError, ValueError, IndexError):
+        pass
+    code, txt = run(["sysctl", "-n", "kern.boottime"])
+    m = re.search(r"sec = ([0-9]+)", txt)
+    return int(m.group(1)) if code == 0 and m else None
+
+
+def boot_date():
+    t = boot_time()
+    return datetime.date.fromtimestamp(t) if t is not None else None
+
+
+STARTED = re.compile(r"computer started (\d+)")
+PASSED_AT = re.compile(r"passed at (\d+)")     # when 4.1 passed: a clock step moves the start time, so 4.2 compares with this
+SKIP_42 = 'If you skipped 4.1, skip this too:  python3 tools/guide skip 4.2 "no remote control here"'
+
+
+REBOOT = ("Comes back by itself", "Needs me", "Tested")
+
+
+def c42(r):
+    row = load(r)["rows"].get("4.1")
+    if os.name == "nt" or (row and row[0] == "skipped"):
+        return "4.1 is skipped or not checked here, so there is no start to compare the restart with. " + SKIP_42
+    t0 = boot_time()
+    if t0 is None:
+        return "can't read when this computer started, so this can't be checked here. " + SKIP_42
+    started = datetime.date.fromtimestamp(t0)
+    since = dates_in(row[1]) if row and row[0] == "passed" else []
+    if not since:
+        return "lesson 4.1 hasn't passed here, so there is nothing to compare the restart with."
+    seen = STARTED.search(row[2])                # the start 4.1 saw when it passed; an older row has only its day
+    at = PASSED_AT.search(row[2])                # the moment 4.1 passed; rows written before this was kept don't have it
+    if at:
+        same = t0 <= int(at.group(1))            # a start after 4.1 passed, not just a start time that moved with the clock
+    else:
+        same = (seen and t0 <= int(seen.group(1))) or (not seen and started <= since[0])
+    if same:
+        return "this computer hasn't restarted since 4.1 passed (restart it: lesson 4.2 step 1)."
+    t = r.read("notes/after-reboot.md")
+    for h in REBOOT:
+        if not filled(t, h):
+            return "notes/after-reboot.md: the section '%s' is missing or empty." % h
+    if not [d for d in dates_in(section_text(t, "Tested")) if started <= d <= datetime.date.today()]:
+        return "notes/after-reboot.md has no date in 'Tested' on or after the last start (%s)." % started.isoformat()
+    return None if r.committed("notes/after-reboot.md") else "notes/after-reboot.md isn't saved in git yet (commit it)."
+
+
+def c43(r):
+    doctor = r.path("tools/aios-doctor")
+    code = run([sys.executable, doctor, "--local", "--dir", r.top], cwd=r.top, timeout=60)[0] if os.path.isfile(doctor) else 1
+    if code != 0:
+        return "the health check doesn't pass yet: run  python3 tools/aios-doctor  and fix what it names."
+    code, tags = r.git("tag", "--list", "before-*")
+    marks = [t for t in tags.split() if r.git("merge-base", "--is-ancestor", "refs/tags/" + t, "HEAD")[0] == 0]
+    if not marks:
+        return "no before-... mark in your history (lesson 4.3, your agent's step 2)."
+    for t in marks:
+        code, log = r.git("log", "--format=%B", "refs/tags/%s..HEAD" % t)
+        if code == 0 and re.search(r"^This reverts commit [0-9a-f]{7,}", log, re.M):
+            return None
+    return "no undo made with git revert after the mark (lesson 4.3, your agent's step 3)."
+
+
+DRILL = ("Backed up to", "Restored into", "Compared", "Result", "Not in this backup")
+# The Result starts with "Matched: tree <id> = <id>": git rev-parse HEAD^{tree} in the original, then in the restored copy.
+# Equal ids mean every saved file is the same. Any no, not or n't before "match" anywhere in it is a drill that didn't.
+NOT_MATCHED = r"mismatch|unmatch|\b(not|no|never|nothing|none)\b[^.\n]{0,20}match|n't\b[^.\n]{0,20}match"
+TREE_ID = r"[0-9a-f]{40}(?:[0-9a-f]{24})?"     # sha1, or sha256 in a repo made with it
+MATCHED = re.compile(r"matched: tree (%s) = (%s)\b" % (TREE_ID, TREE_ID), re.I)
+
+
+def c44(r):
+    t = r.read("notes/restore-drill.md")
+    if t is None:
+        return "there is no notes/restore-drill.md yet. Your agent writes it after the restore (lesson 4.4)."
+    for h in DRILL:
+        if not filled(t, h):
+            return "notes/restore-drill.md: the section '%s' is missing or empty." % h
+    res = section_text(t, "Result").strip()
+    m = MATCHED.match(res)
+    if not m or re.search(NOT_MATCHED, res, re.I):
+        return ("the drill's Result doesn't start with 'Matched: tree <id> = <id>' (the tree id of HEAD in the original, then in "
+                "the restored copy), or it says something didn't match. A drill that didn't match is a finding: fix the backup, then do it again.")
+    if m.group(1).lower() != m.group(2).lower():
+        return "the two tree ids differ, so the restored copy isn't the same as the original. Fix the backup, then do the drill again."
+    when = [d for d in dates_in(t) if d <= datetime.date.today()]
+    if not when:
+        return "notes/restore-drill.md has no date."
+    if (datetime.date.today() - max(when)).days > 35:
+        return "the drill is older than 35 days: do it again."
+    if not r.committed("notes/restore-drill.md"):
+        return "notes/restore-drill.md isn't saved in git yet (commit it)."
+    return c22(r)                                # the same push check as 2.2: a private GitHub repo with nothing left to push
+
+
 # id -> (title, file, check, lessons that must have passed or been skipped first)
 LESSONS = [
     ("0.1", "An AI operating system template for Claude Code: what it is", "0.1-what-an-ai-os-is.md", c01, ()),
@@ -493,16 +674,30 @@ LESSONS = [
     ("3.1", "Claude Code secrets: connect the right password vault", "3.1-the-right-vault.md", c31, ("1.3",)),
     ("3.2", "Claude Code secrets management: use a password without reading it", "3.2-use-a-key-unread.md", c32, ("3.1",)),
     ("3.3", "Leaked API key or password: what to do first", "3.3-when-a-key-leaks.md", c33, ("3.1",)),
+    ("4.1", "Claude Code remote control: run it from your phone", "4.1-remote-control.md", c41, ("1.2", "2.4")),
+    ("4.2", "Claude Code after a reboot: what comes back by itself and what needs you", "4.2-after-a-reboot.md", c42, ("4.1",)),
+    ("4.3", "Claude Code health check, updates and a one-step undo", "4.3-health-check-and-updates.md", c43, ("2.2", "4.1")),
+    ("4.4", "Backups for Claude Code: prove one restores", "4.4-backups-that-restore.md", c44, ("2.2", "4.3")),
 ]
 BY_ID = {l[0]: l for l in LESSONS}
+# letter -> (title, the branch it needs first, its file in guide/). Branch lessons have no check: read and do them with your agent.
 BRANCHES = {
-    "B": ("The render pipeline: build, don't generate", ""), "C": ("Run a channel", ""),
-    "D": ("Email, calendar and mornings", ""), "E": ("A website that stays true", ""),
-    "F": ("Customers", "D"), "G": ("Orders and supplies", ""), "H": ("Files, photos and video", ""),
-    "I": ("Home", ""), "J": ("Browsers and accounts", ""), "K": ("Your own server", ""),
+    "B": ("The render pipeline: build, don't generate", "", "branch-b-render-pipeline.md"),
+    "C": ("Run a channel", "", "branch-c-run-a-channel.md"),
+    "D": ("Email, calendar and mornings", "", "branch-d-email-calendar-mornings.md"),
+    "E": ("A website that stays true", "", "branch-e-website-that-stays-true.md"),
+    "F": ("Customers", "D", "branch-f-customers.md"),
+    "G": ("Orders and supplies", "", "branch-g-orders-and-supplies.md"),
+    "H": ("Files, photos and video", "", "branch-h-files-photos-video.md"),
+    "I": ("Home", "", "branch-i-home.md"),
+    "J": ("Browsers and accounts", "", "branch-j-browsers-and-accounts.md"),
+    "K": ("Your own server", "", "branch-k-your-own-server.md"),
 }
-# Checks that can't be run again without the person (the vault has to be unlocked by hand).
-NEEDS_PERSON = ("3.2",)
+NO_CHECK = "Branch lessons have no check: they are principles and practice you read and do with your agent, one section at a time."
+# Checks that can't be run again without the person (the vault has to be unlocked by hand; only a real restart proves 4.2).
+NEEDS_PERSON = ("3.2", "4.2")
+# A restart once proven stays proven: 4.2 keeps its pass even if 4.1 later drops and passes again.
+KEEP = ("4.2",)
 
 
 # --------------------------------------------------------------------- progress
@@ -531,9 +726,10 @@ def save(r, p):
     write_file(r.path(PROGRESS), "\n".join(lines) + "\n", 0o644)
 
 
-def check_one(r, lid):
+def check_one(r, lid, again=False):
+    """again: a recorded pass looked at once more. 4.1 then skips the running session, which was seen when it passed."""
     try:
-        return BY_ID[lid][3](r)
+        return c41(r, live=False) if again and lid == "4.1" else BY_ID[lid][3](r)
     except Stop as e:
         return str(e)
     except Exception as e:                       # a check that breaks is a check that didn't pass
@@ -550,11 +746,13 @@ def refresh(r, p):
     for l in LESSONS:
         row = p["rows"].get(l[0])
         if row and row[0] == "passed" and l[0] not in NEEDS_PERSON:
-            why = check_one(r, l[0])
+            why = check_one(r, l[0], again=True)
             if why:
                 del p["rows"][l[0]]
                 dropped.append((l[0], why))
     for l in LESSONS:                            # a lesson can't stay passed when one it stands on isn't
+        if l[0] in KEEP:
+            continue
         if p["rows"].get(l[0], ("",))[0] == "passed" and any(n not in p["rows"] for n in l[4]):
             del p["rows"][l[0]]
             dropped.append((l[0], "a lesson it needs no longer passes"))
@@ -575,7 +773,7 @@ def cmd_check(r, lid):
         raise Stop("Lesson %s isn't open yet. First: %s" % (lid, ", ".join(missing)))
     for n in l[4]:
         if p["rows"][n][0] == "passed" and n not in NEEDS_PERSON:
-            why = check_one(r, n)
+            why = check_one(r, n, again=True)
             if why:
                 del p["rows"][n]
                 p["rows"].pop(lid, None)
@@ -587,7 +785,14 @@ def cmd_check(r, lid):
             save(r, p)
         out("NOT PASSED %s: %s" % (lid, why))
         return 1
-    p["rows"][lid] = ("passed", today(), "its check passed")
+    note = "its check passed"
+    if lid == "4.1" and boot_time() is not None:  # 4.2 needs a start later than the moment this passed
+        old = p["rows"].get(lid)
+        if old and old[0] == "passed" and STARTED.search(old[2]) and PASSED_AT.search(old[2]):
+            note = old[2]                        # passed before: keep the first start, so checking again after the restart doesn't hide it
+        else:
+            note += "; computer started %d; passed at %d" % (boot_time(), int(time.time()))
+    p["rows"][lid] = ("passed", today(), note)
     save(r, p)
     out("PASSED %s: %s" % (lid, l[1]))
     return 0
@@ -610,10 +815,28 @@ def cmd_next(r):
     if left:
         out("Nothing is open. Not passed: %s" % ", ".join(left))
         return 1
-    out("You have finished every trunk lesson that is written (0.1 to 3.3). Part 4 and the branches aren't written yet.")
-    if p["branches"]:
-        out("Your branches: " + "; ".join("%s, %s" % (b, BRANCHES[b][0]) for b in p["branches"]))
+    out("You have finished the trunk (0.1 to %s). Part 5, your team, has no check: guide/your-team.md" % LESSONS[-1][0])
+    show_branches(p["branches"])
     return 0
+
+
+def branch_line(b):
+    return "%s, %s:  guide/%s" % (b, BRANCHES[b][0], BRANCHES[b][2])
+
+
+def show_branches(picked):
+    if picked:
+        need = sorted({BRANCHES[b][1] for b in picked if BRANCHES[b][1] and BRANCHES[b][1] not in picked})
+        out("Next: your branches.")
+        for b in need:
+            out("First, because %s needs it: %s" % (" and ".join(x for x in picked if BRANCHES[x][1] == b), branch_line(b)))
+        for b in picked:
+            out(branch_line(b))
+    else:
+        out("Next: a branch. None is picked yet; your intake (setup/intake.md, last question) picks one or two. All of them:")
+        for b in BRANCHES:
+            out(branch_line(b) + ("  (needs %s first)" % BRANCHES[b][1] if BRANCHES[b][1] else ""))
+    out(NO_CHECK)
 
 
 def cmd_status(r):
@@ -623,7 +846,12 @@ def cmd_status(r):
         row = p["rows"].get(l[0])
         state = row[0] if row else ("open" if all(settled(p, n) for n in l[4]) else "closed")
         out("%-8s %s  %s" % (state, l[0], l[1]))
-    out("Branches: %s" % (" ".join(p["branches"]) or "none picked yet"))
+    if p["branches"]:
+        out("Branches (no check; read and do them with your agent):")
+        for b in p["branches"]:
+            out("         " + branch_line(b))
+    else:
+        out("Branches: none picked yet")
     return 0
 
 
@@ -651,8 +879,10 @@ def cmd_branch(r, letters, why):
     save(r, p)
     out("Recorded: %s" % "; ".join("%s, %s" % (x, BRANCHES[x][0]) for x in sorted(letters)))
     if need:
-        out("Branch %s comes first for that." % " and ".join(sorted(set(need))))
-    out("Branches open after the trunk. They aren't written yet.")
+        out("Branch %s comes first for that:  guide/%s" % (" and ".join(sorted(set(need))), BRANCHES[sorted(set(need))[0]][2]))
+    for x in sorted(letters):
+        out("Its lessons:  guide/%s" % BRANCHES[x][2])
+    out("Branches come after the whole trunk (0.1 to %s). %s" % (LESSONS[-1][0], NO_CHECK))
     return 0
 
 

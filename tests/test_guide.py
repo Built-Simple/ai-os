@@ -32,6 +32,8 @@ fi
 case "%s $*" in
   "gh --version"|"bw --version"|"claude --version") [ ! -e "$S/no_%s" ] && echo 1.2.3 ;;
   "gh api user"*) cat "$S/gh_user" 2>/dev/null ;;
+  "gh auth status"*) [ -s "$S/gh_user" ] ;;
+  "gh repo view"*isPrivate*) if grep -qx PRIVATE "$S/vis" 2>/dev/null; then echo true; else echo false; fi ;;
   "gh repo view"*) cat "$S/vis" 2>/dev/null ;;
   "bw status") cat "$S/bw_status" 2>/dev/null ;;
   "bw get password aios-guide-test") [ "$BW_SESSION" = good ] && cat "$S/pw" 2>/dev/null ;;
@@ -64,6 +66,12 @@ class Base(unittest.TestCase):
         self.put("bw_status", json.dumps(VAULT))
         self.put("pw", "S3CRET-value-123\n")
         self.put("claude", '{"loggedIn": true}')
+        with open(os.path.join(self.bin, "pgrep"), "w") as fh:        # a running remote control session is the file "rc"
+            fh.write('#!/bin/sh\necho "$*" >> "%s/pgrep_args"\n[ -e "%s/rc" ] && { echo 4242; exit 0; }\nexit 1\n' % (self.s, self.s))
+        os.chmod(os.path.join(self.bin, "pgrep"), 0o755)
+        with open(os.path.join(self.bin, "ps"), "w") as fh:            # what process 4242 is: claude itself
+            fh.write('#!/bin/sh\ncase "$*" in *"args= -p 4242"*) echo "claude remote-control --name desk" ;; *) exit 1 ;; esac\n')
+        os.chmod(os.path.join(self.bin, "ps"), 0o755)
         self.env = {"PATH": self.bin + ":/usr/local/bin:/usr/bin:/bin", "HOME": self.home, "LC_ALL": "C",
                     "GIT_CONFIG_NOSYSTEM": "1", "GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@example.test",
                     "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@example.test", "PYTHONDONTWRITEBYTECODE": "1"}
@@ -195,8 +203,75 @@ class Base(unittest.TestCase):
         elif lid == "3.3":
             self.save({"docs/incidents/2027-01-01-leak-drill.md": "# Drill\n" + "".join(
                 "\n## %s\n\nSomething honest here.\n" % h for h in ("What leaked", "Who was told", "Saved first", "Changed at the service", "Still in history"))})
+        elif lid.startswith("4."):
+            self.arrange4(lid)
 
-    def check(self, lid):
+    TREE = "0123456789abcdef0123456789abcdef01234567"
+    MATCHED = "Matched: tree %s = %s" % (TREE, TREE)
+    RC_ROW = "| Remote control | session my-desk answers from my phone | open the Claude app, pick my-desk | me | %s |\n"
+    DRILL = "# Restore drill %s\n\n## Backed up to\n\nmy private GitHub repo\n\n## Restored into\n\nan empty temporary folder\n\n" \
+            "## Compared\n\nthe tree id of HEAD in both\n\n## Result\n\n%s\n\n## Not in this backup\n\nlocal/ and the vault, on purpose\n"
+
+    def arrange4(self, lid):
+        if lid == "4.1":
+            self.put("rc", "")
+            self.save({"docs/live-facts.md": self.read("docs/live-facts.md") + self.RC_ROW % G.today()})
+        elif lid == "4.2":
+            self.save({"notes/after-reboot.md": "## Comes back by itself\n\nmy files and the remote control service\n\n"
+                       "## Needs me\n\nunlocking the vault in my own terminal\n\n## Tested\n\n%s: restarted, all as listed\n" % G.today()})
+        elif lid == "4.3":
+            self.git("tag", "before-practice-" + G.today())
+            self.write("practice.md", "a harmless change\n")        # only this file: the undo must not take guide/progress.md back too
+            self.git("add", "practice.md")
+            self.git("commit", "-qm", "practice")
+            self.git("revert", "--no-edit", "HEAD")
+            self.push()
+        elif lid == "4.4":
+            self.save({"notes/restore-drill.md": self.DRILL % (G.today(), self.MATCHED + " A memory file reads.")})
+
+    def inproc(self, lid, boot, run=None):
+        """4.2 reads when the computer started, which no stand-in on PATH can change: run the tool in this process instead.
+        run, when given, stands in for the tool's run() (to fake the processes 4.1 sees)."""
+        from unittest import mock
+        said, old, here = [], dict(os.environ), os.getcwd()
+        os.environ.clear()
+        os.environ.update(self.env)
+        os.chdir(self.repo)
+        try:
+            with mock.patch.object(G, "boot_time", lambda: boot), mock.patch.object(G, "out", lambda t="": said.append(str(t))), \
+                    mock.patch.object(G, "run", run or G.run):
+                rc = G.main(["check", lid])
+        finally:
+            os.chdir(here)
+            os.environ.clear()
+            os.environ.update(old)
+        return rc, "\n".join(said)
+
+    def direct(self, fn):
+        """Call one check function in this process, with the stand-ins on PATH."""
+        old = dict(os.environ)
+        os.environ.clear()
+        os.environ.update(self.env)
+        try:
+            return fn(G.Repo(self.repo))
+        finally:
+            os.environ.clear()
+            os.environ.update(old)
+
+    def started_at_41(self):
+        m = G.STARTED.search(self.read("guide/progress.md"))
+        return int(m.group(1)) if m else None
+
+    def passed_at_41(self):
+        m = G.PASSED_AT.search(self.read("guide/progress.md"))
+        return int(m.group(1)) if m else None
+
+    def check(self, lid, boot="later"):
+        """boot: when the computer started, in seconds; "later" is a second after the moment 4.1 passed (or, for an older
+        row without that moment, a minute after the start 4.1 saw)."""
+        if lid == "4.2":
+            later = (self.passed_at_41() + 1) if self.passed_at_41() else (self.started_at_41() or 0) + 60
+            return self.inproc(lid, later if boot == "later" else boot)
         return self.g("check", lid, env={"BW_SESSION": "good"} if lid == "3.2" else {})
 
     def through(self, last):
@@ -223,8 +298,11 @@ class Walk(Base):
             self.assertIn(l[0], self.passed())
         rc, o = self.g("next")
         self.assertEqual(rc, 0, o)
-        self.assertIn("finished every trunk lesson that is written", o)
-        self.assertIn("D, Email", o)
+        self.assertIn("You have finished the trunk (0.1 to 4.4)", o)
+        self.assertIn("D, Email, calendar and mornings:  guide/branch-d-email-calendar-mornings.md", o)
+        self.assertIn("have no check", o)
+        self.assertNotIn("written yet", o)
+        self.assertNotIn("branch-b-", o)
 
     def test_a_lesson_is_closed_until_the_ones_it_needs_have_passed(self):
         for l in G.LESSONS:
@@ -306,7 +384,11 @@ class Refuses(Base):
                 G.cmd_branch(G.Repo(self.repo), bad, "a good enough reason")
         rc, o = self.g("branch", "c", "F", "they make videos | and have a card")
         self.assertEqual(rc, 0, o)
-        self.assertIn("Branch D comes first", o)
+        self.assertIn("Branch D comes first for that:  guide/branch-d-email-calendar-mornings.md", o)
+        self.assertIn("guide/branch-c-run-a-channel.md", o)
+        self.assertIn("guide/branch-f-customers.md", o)
+        self.assertIn("have no check", o)
+        self.assertNotIn("written yet", o)
         self.assertIn("Branches: C F | they make videos / and have a card", self.read(G.PROGRESS))
         self.through("0.1")
         self.assertIn("Branches: C F |", self.read(G.PROGRESS))
@@ -695,9 +777,35 @@ class Pages(unittest.TestCase):
             t = fh.read()
         want = [(l[0], l[1], l[2], ", ".join(l[4]) or "nothing") for l in G.LESSONS]
         self.assertEqual(re.findall(r"^\| (\d\.\d) \| \[(.+?)\]\((.+?)\) \| (.+?) \|$", t, re.M), want)
-        self.assertEqual(re.findall(r"^\| ([A-Z]) \| (.+?) \| ", t, re.M), [(k, v[0]) for k, v in G.BRANCHES.items()])
+        self.assertEqual(re.findall(r"^\| ([A-Z]) \| \[(.+?)\]\((.+?)\) \| ", t, re.M), [(k, v[0], v[2]) for k, v in G.BRANCHES.items()])
         files = sorted(f for f in os.listdir(os.path.join(ROOT, "guide")) if re.match(r"\d", f))
         self.assertEqual(files, sorted(l[2] for l in G.LESSONS))
+        self.assertEqual(sorted(f for f in os.listdir(os.path.join(ROOT, "guide")) if f.startswith("branch-")), sorted(v[2] for v in G.BRANCHES.values()))
+        for w in ("not written yet", "none is written yet", "aren't written yet"):
+            self.assertNotIn(w, t.lower())
+        self.assertIn("not gated by a check", " ".join(t.split()))
+
+    def test_each_branch_page_has_its_title_and_the_lesson_shape(self):
+        for k, v in G.BRANCHES.items():
+            with open(os.path.join(ROOT, "guide", v[2]), encoding="utf-8") as fh:
+                t = fh.read()
+            self.assertTrue(t.startswith("# Branch %s: %s\n" % (k, v[0])), k)
+            for w in ("\nNeeds first: ", "**If you only read one thing:**", "no `tools/guide` check"):
+                self.assertIn(w, t, k)
+            lessons = re.split(r"^## ", t, flags=re.M)[1:]
+            self.assertTrue(lessons, k)
+            for n, body in enumerate(lessons, 1):
+                self.assertTrue(body.startswith("%s%d " % (k, n)), (k, body[:20]))
+                for part in ("**You:**", "**Your agent:**", "**How you know it works:**", "**What we learned:**"):
+                    self.assertIn(part, body, (k, n, part))
+                self.assertTrue(140 <= len(body.split()) <= 360, (k, n, len(body.split())))
+
+    def test_guide_and_intake_pages_are_plain_ascii(self):
+        names = ["guide/" + f for f in os.listdir(os.path.join(ROOT, "guide")) if f.endswith(".md")] + ["setup/intake.md", "README.md", "tools/guide"]
+        for n in names:
+            with open(os.path.join(ROOT, n), "rb") as fh:
+                b = fh.read()
+            self.assertEqual([(i, c) for i, c in enumerate(b) if c > 127][:1], [], n)
 
     def test_every_need_comes_earlier_so_the_order_can_be_walked(self):
         seen = set()
@@ -723,6 +831,8 @@ class Pages(unittest.TestCase):
     def test_the_intake_asks_the_branch_question_and_maps_only_real_branches(self):
         with open(os.path.join(ROOT, "setup", "intake.md"), encoding="utf-8") as fh:
             t = fh.read()
+        self.assertNotIn("written yet", t)
+        self.assertIn("guide/README.md", t)
         self.assertIn("What do you want it doing for you in two weeks?", t)
         rows = re.findall(r"^   \| [^|]+ \| ([^|]+) \|$", t, re.M)
         letters = {x for r in rows[1:] for x in re.findall(r"\b([A-Z])\b", r)}
@@ -737,6 +847,249 @@ class Pages(unittest.TestCase):
                     with open(os.path.join(base, f), encoding="utf-8") as fh:
                         self.assertIsNone(bad.search(fh.read()), f)
         self.assertFalse(os.path.exists(os.path.join(ROOT, "community")))
+
+
+class Part4(Base):
+    def fails4(self, lid, words, **kw):
+        rc, o = self.check(lid, **kw)
+        self.assertEqual(rc, 1, (lid, o))
+        self.assertIn(words, o)
+        self.assertNotIn(lid, self.passed())
+        return o
+
+    def test_4_1_needs_a_running_session_and_a_dated_row_saved_in_git(self):
+        self.through("3.3")
+        self.fails4("4.1", "no remote control session is running here (start one: lesson 4.1 step 1)")
+        self.put("rc", "")
+        self.fails4("4.1", "no dated row about remote control")
+        base = self.read("docs/live-facts.md")
+        for bad in (self.RC_ROW % "2026-02-30", self.RC_ROW % "someday", self.RC_ROW % "2999-01-01",
+                    self.RC_ROW % (G.today() + " *(unverified: phone not with me)*"),
+                    "| Backups | nightly copy | not remote control | me | %s |\n" % G.today().replace("|", "")):
+            self.save({"docs/live-facts.md": base + bad})
+            self.fails4("4.1", "no dated row about remote control")
+        self.write("docs/live-facts.md", base + self.RC_ROW % G.today())
+        self.assertIn("docs/live-facts.md isn't saved in git yet", self.direct(G.c41))     # in-process, so 2.4 isn't taken off first
+        self.save({})
+        rc, o = self.check("4.1")
+        self.assertEqual(rc, 0, o)
+        self.assertNotIn("4242", o)
+        self.assertIn("remote-control", self.read("../state/pgrep_args"))
+        os.unlink(os.path.join(self.s, "rc"))                    # the terminal was closed: the recorded pass stays ...
+        rc, o = self.g("status")
+        self.assertNotIn("No longer passed", o)
+        self.assertRegex(o, r"passed\s+4\.1")
+        self.fails4("4.1", "no remote control session is running here")      # ... and only  check 4.1  looks for the process again
+
+    def test_4_1_does_not_count_a_shell_or_its_own_parents(self):
+        from unittest import mock
+        me, parent = os.getpid(), os.getppid()
+        lines = {str(parent): "bash -c echo claude remote-control --help; python3 tools/guide check 4.1",
+                 "7001": "bash -c sleep 9 # claude remote-control", "7002": "vim notes/claude remote-control",
+                 "7003": "claude remote-control --name desk", "7004": "/usr/bin/node /x/claude-code/cli.js remote-control"}
+
+        def fake(cmd, cwd=None, timeout=30):
+            if cmd[0] == "pgrep":
+                self.assertEqual(cmd[1:3], ["-u", str(os.getuid())])
+                return 0, "\n".join(p for p in want) + "\n"
+            return (0, lines[cmd[-1]] + "\n") if cmd[-1] in lines else (1, "")
+        with mock.patch.object(G, "run", fake):
+            for want, n in (([str(parent), "7001", "7002"], 0), ([str(me), str(parent), "7003"], 1), (["7003", "7004"], 2)):
+                self.assertEqual(G.remote_sessions(), n, want)
+
+    def test_4_1_counts_the_remote_control_session_it_runs_inside(self):
+        """The person's only session is the one their agent runs the check from: its claude remote-control is an ancestor."""
+        self.through("3.3")
+        self.arrange("4.1")
+        os.unlink(os.path.join(self.s, "rc"))                    # no stand-in session: only the faked processes below
+        parent, real = str(os.getppid()), G.run
+
+        def fake(cmd, cwd=None, timeout=30):
+            if cmd[0] == "pgrep":
+                return 0, parent + "\n"
+            if cmd[0] == "ps" and cmd[-1] == parent:
+                return 0, "/home/you/.local/bin/claude remote-control --name desk\n"
+            return real(cmd, cwd=cwd, timeout=timeout)
+        rc, o = self.inproc("4.1", G.boot_time(), run=fake)
+        self.assertEqual(rc, 0, o)
+        self.assertIn("PASSED 4.1", o)
+
+    def test_4_2_a_clock_step_is_not_a_restart(self):
+        self.through("4.1")
+        seen, passed = self.started_at_41(), self.passed_at_41()
+        self.assertIsNotNone(passed)
+        self.arrange("4.2")
+        self.fails4("4.2", "this computer hasn't restarted since 4.1 passed", boot=seen + 1)   # the clock moved one second
+        self.fails4("4.2", "this computer hasn't restarted since 4.1 passed", boot=passed)
+        rc, o = self.check("4.2", boot=passed + 30)                  # a real start after 4.1 passed
+        self.assertEqual(rc, 0, o)
+
+    def test_4_2_still_reads_an_older_4_1_row(self):
+        self.through("4.1")
+        seen = self.started_at_41()
+        text = re.sub(r"; passed at \d+", "", self.read(G.PROGRESS))
+        self.assertNotIn("passed at", text)
+        self.write(G.PROGRESS, text)
+        self.arrange("4.2")
+        self.fails4("4.2", "this computer hasn't restarted since 4.1 passed", boot=seen)
+        rc, o = self.check("4.2", boot=seen + 60)
+        self.assertEqual(rc, 0, o)
+
+    def test_4_1_passing_again_after_the_restart_keeps_the_first_start(self):
+        self.through("4.1")
+        seen, at = self.started_at_41(), self.passed_at_41()
+        rc, o = self.inproc("4.1", at + 1)                       # restarted, then checked 4.1 again to see the session came back
+        self.assertEqual(rc, 0, o)
+        self.assertEqual((self.started_at_41(), self.passed_at_41()), (seen, at))
+        self.arrange("4.2")
+        rc, o = self.check("4.2", boot=at + 1)
+        self.assertEqual(rc, 0, o)
+
+    def test_4_1_knows_a_session_from_a_file_named_after_it(self):
+        pat = re.compile(G.REMOTE)
+        for yes in ("claude remote-control", "claude remote-control --name desk", "/usr/bin/node /x/claude-code/cli.js remote-control",
+                    "claude --remote-control", "/home/you/.local/bin/claude --model x --remote-control"):
+            self.assertTrue(pat.search(yes), yes)
+        for no in ("less recipes/remote-control/README.md", "grep remote-control x", "claude remote-controller", "vim remote-control.md",
+                   "python3 tools/guide check 4.1", "claude"):
+            self.assertFalse(pat.search(no), no)
+
+    def test_4_1_on_windows_says_it_is_not_checked(self):
+        from unittest import mock
+        with mock.patch.object(G.os, "name", "nt"):
+            self.assertIn("not checked on Windows yet", G.c41(G.Repo(self.repo)))
+
+    def test_4_2_needs_a_restart_after_4_1_and_a_tested_note(self):
+        self.through("4.1")
+        day = G.datetime.timedelta(days=1)
+        today = G.datetime.date.today()
+        t41 = self.started_at_41()
+        self.assertIsNotNone(t41)
+        for same in (t41, t41 - 3600):                           # the same start 4.1 saw, or an earlier one: no restart
+            self.fails4("4.2", "this computer hasn't restarted since 4.1 passed (restart it: lesson 4.2 step 1)", boot=same)
+        self.assertIn("skip 4.2", self.fails4("4.2", "can't read when this computer started", boot=None))
+        self.fails4("4.2", "'Comes back by itself' is missing or empty")
+        self.save({"notes/after-reboot.md": "## Comes back by itself\n\nmy files and the service\n\n## Needs me\n\n## Tested\n\n%s restarted\n" % today})
+        self.fails4("4.2", "'Needs me' is missing or empty")
+        good = "## Comes back by itself\n\nmy files and the service\n\n## Needs me\n\nunlocking the vault myself\n\n## Tested\n\n%s: restarted, as listed\n"
+        self.save({"notes/after-reboot.md": good % (today - day) + "\n## Later\n\n%s\n" % today})
+        self.fails4("4.2", "no date in 'Tested' on or after the last start")
+        self.write("notes/after-reboot.md", good % today)
+        self.fails4("4.2", "notes/after-reboot.md isn't saved in git yet")
+        self.save({})
+        rc, o = self.check("4.2")
+        self.assertEqual(rc, 0, o)
+        rc, o = self.g("status")                                 # trusted once recorded, the way 3.2 is: no restart is asked for again
+        self.assertRegex(o, r"passed\s+4\.2")
+        os.unlink(os.path.join(self.s, "rc"))                    # the session isn't running after the restart: nothing drops
+        rc, o = self.g("status")
+        self.assertNotIn("No longer passed", o)
+        self.save({"docs/live-facts.md": self.read("docs/live-facts.md").replace("| Remote control |", "| Nothing |")})
+        rc, o = self.g("status")                                 # 4.1 really drops: a proven restart stays proven
+        self.assertIn("No longer passed: 4.1", o)
+        self.assertRegex(o, r"passed\s+4\.2")
+
+    def test_4_2_says_skip_when_4_1_was_skipped_or_on_windows(self):
+        from unittest import mock
+        self.through("3.3")
+        self.assertEqual(self.g("skip", "4.1", "no phone app here yet")[0], 0)
+        self.assertIn("skip 4.2", self.direct(G.c42))
+        with mock.patch.object(G.os, "name", "nt"):
+            self.assertIn("skip 4.2", G.c42(G.Repo(self.repo)))
+
+    def test_boot_date_is_a_real_day_or_none(self):
+        b = G.boot_date()
+        self.assertTrue(b is None or b <= G.datetime.date.today(), b)
+        t = G.boot_time()
+        self.assertTrue(t is None or 0 < t <= G.datetime.datetime.now().timestamp(), t)
+
+    def test_4_3_needs_the_health_check_a_mark_and_a_revert_after_it(self):
+        self.through("4.2")
+        self.fails4("4.3", "no before-... mark in your history")
+        self.git("tag", "before-nothing")
+        self.fails4("4.3", "no undo made with git revert after the mark")
+        self.write("a.md", "a\n")
+        self.git("add", "a.md")
+        self.git("commit", "-qm", "a")
+        self.git("revert", "--no-edit", "HEAD")                  # an undo made BEFORE the mark does not count
+        self.git("tag", "-d", "before-nothing")
+        self.git("tag", "before-late")
+        self.push()
+        self.fails4("4.3", "no undo made with git revert after the mark")
+        self.git("checkout", "-q", "-b", "side")                 # a mark that isn't in this history does not count either
+        self.write("b.md", "b\n")
+        self.git("add", "b.md")
+        self.git("commit", "-qm", "b")
+        self.git("revert", "--no-edit", "HEAD")
+        self.git("tag", "before-side")
+        self.git("checkout", "-q", "main")
+        self.git("tag", "-d", "before-late")
+        self.fails4("4.3", "no before-... mark in your history")
+        self.git("tag", "-d", "before-side")
+        self.arrange("4.3")
+        rc, o = self.check("4.3")
+        self.assertEqual(rc, 0, o)
+        self.save({"CLAUDE.md": "Work for <OWNER>. " + "x " * 200})   # the health check itself fails: a blank in the rules
+        self.fails4("4.3", "the health check doesn't pass yet")
+
+    def test_4_4_needs_every_section_a_match_a_fresh_date_and_a_push(self):
+        self.through("4.3")
+        self.fails4("4.4", "there is no notes/restore-drill.md yet")
+        today = G.datetime.date.today()
+        self.save({"notes/restore-drill.md": (self.DRILL % (today, self.MATCHED)).replace("an empty temporary folder", "")})
+        self.fails4("4.4", "'Restored into' is missing or empty")
+        for res in ("It did not match: two files differ.", "Mismatch in memory/", "the copy was there, I think",
+                    "The files didn't match.", "It doesn't match.", "Nothing matched.", "3 of 10 matched, 7 unmatched.",
+                    "Some could not be matched.", "Matched: 3 of 10, the rest didn't match.", "Matched, but 2 files don't all match.",
+                    "Matched 400 of 412 files; 12 differ.", "Match: the same tree id in both.", "Matched: tree abc = abc",
+                    "Matched: tree %s = %s, but 2 files don't match." % (self.TREE, self.TREE)):
+            self.save({"notes/restore-drill.md": self.DRILL % (today, res)})
+            self.fails4("4.4", "doesn't start with 'Matched: tree <id> = <id>'")
+        self.save({"notes/restore-drill.md": self.DRILL % (today, "Matched: tree %s = %s" % (self.TREE, "f" * 40))})
+        self.fails4("4.4", "the two tree ids differ")
+        old = today - G.datetime.timedelta(days=36)
+        self.save({"notes/restore-drill.md": self.DRILL % (old, self.MATCHED)})
+        self.fails4("4.4", "the drill is older than 35 days: do it again")
+        self.write("notes/restore-drill.md", self.DRILL % (today, self.MATCHED))
+        self.fails4("4.4", "notes/restore-drill.md isn't saved in git yet")
+        self.git("add", "-A")
+        self.git("commit", "-qm", "drill")
+        self.fails4("4.4", "your last commits aren't on GitHub yet (push them)")
+        self.push()
+        self.assertEqual(self.check("2.2")[0], 0)                # 4.4 stands on 2.2, which the failed push took off
+        rc, o = self.check("4.4")
+        self.assertEqual(rc, 0, o)
+        self.put("vis", "PUBLIC\n")
+        self.fails4("4.4", "doesn't say this repo is private")
+
+    def test_next_after_the_trunk_with_no_branch_lists_every_branch_file(self):
+        for l in G.LESSONS:
+            if l[0] == "0.3":
+                self.assertEqual(self.g("skip", "0.3", "I will pick a branch later")[0], 0)
+                continue
+            self.arrange(l[0])
+            rc, o = self.check(l[0])
+            self.assertEqual(rc, 0, (l[0], o))
+        rc, o = self.g("next")
+        self.assertEqual(rc, 0, o)
+        self.assertIn("None is picked yet", o)
+        for k, v in G.BRANCHES.items():
+            self.assertIn("%s, %s:  guide/%s" % (k, v[0], v[2]), o)
+        self.assertIn("(needs D first)", o)
+        self.assertIn("have no check", o)
+        self.assertIn("Branches: none picked yet", self.g("status")[1])
+
+    def test_next_and_status_name_the_picked_branch_files_and_what_comes_first(self):
+        self.through("4.4")
+        self.assertEqual(self.g("branch", "F", "they sell to people and want nothing missed")[0], 0)
+        rc, o = self.g("next")
+        self.assertEqual(rc, 0, o)
+        self.assertIn("First, because F needs it: D, Email, calendar and mornings:  guide/branch-d-email-calendar-mornings.md", o)
+        self.assertIn("F, Customers:  guide/branch-f-customers.md", o)
+        self.assertNotIn("branch-b-", o)
+        rc, o = self.g("status")
+        self.assertIn("guide/branch-f-customers.md", o)
+        self.assertIn("no check", o)
 
 
 class Findings(Base):

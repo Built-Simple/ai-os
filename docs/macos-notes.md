@@ -57,12 +57,12 @@ Files read: `install.sh`, `tools/aios-doctor`, `tests/` (all three test files, t
 
 ## Issues found
 
-### 1. `--help` printed a stray line (all systems)  — fixed
+### 1. `--help` printed a stray line (all systems) - fixed
 `install.sh` line 35: `-h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;`
 Line 19 is `DRY=0`, so help ended with it. Not macOS-specific; found while checking the `sed` pipeline.
 Fix: `sed -n '2,17p'`. Test: `test_help_prints_only_the_header`.
 
-### 2. Apple's `git` shim  — fixed
+### 2. Apple's `git` shim - fixed
 Line 65: `if command -v git >/dev/null 2>&1; then`
 **Risk:** on a Mac with no Xcode Command Line Tools, `/usr/bin/git` exists, so this passes, but running it opens an
 install pop-up and exits non-zero. The script would go on and fail later at `gh repo create` or in the doctor.
@@ -70,14 +70,14 @@ install pop-up and exits non-zero. The script would go on and fail later at `gh 
 means the Command Line Tools are not installed yet)" and print the existing `xcode-select --install` line.
 Alternative for people who use Homebrew: `brew install git` *(from memory)*. Test: `test_git_shim_that_fails_is_not_treated_as_installed`.
 
-### 3. Apple's `python3` shim, and old Pythons  — fixed
+### 3. Apple's `python3` shim, and old Pythons - fixed
 Line 164: `elif ! command -v python3 >/dev/null 2>&1; then`
 **Risk:** same shim trick as git; and a Python older than 3.7 passes this check but the doctor crashes in
 `subprocess.run(capture_output=...)`.
 **Fix:** `python3 -c 'import sys; sys.exit(0 if sys.version_info >= (3, 7) else 1)'`; the message names
 `xcode-select --install` or `brew install python`. Test: `test_python_too_old_or_shim_failing_stops_before_the_doctor`.
 
-### 4. Homebrew paths: Apple silicon vs Intel  — fixed
+### 4. Homebrew paths: Apple silicon vs Intel - fixed
 Line 72 `command -v gh` and line 76 `brew install gh`.
 **Risk:** Homebrew lives in `/opt/homebrew` on Apple silicon and `/usr/local` on Intel. A fresh Terminal only has it on
 PATH if `~/.zprofile` contains `eval "$(/opt/homebrew/bin/brew shellenv)"` (Intel: `/usr/local/bin/brew`), which
@@ -90,7 +90,7 @@ the tests use, so a Mac that has Homebrew cannot leak into them. Linux adds noth
 Tests: `test_gh_in_homebrew_folder_off_path_is_found`, `test_gh_missing_on_mac_mentions_homebrew_and_zprofile`,
 `test_same_layout_on_linux_is_not_searched`.
 
-### 5. The harness's official install lands in `~/.local/bin`  — fixed (detection); see #13 for the install itself
+### 5. The harness's official install lands in `~/.local/bin` - fixed (detection); see #13 for the install itself
 Line 146: `elif command -v "$CMD" >/dev/null 2>&1; then`
 **Risk:** a vendor installer that puts the binary in `~/.local/bin` leaves it off PATH in a default zsh
 (`~/.local/bin` is not in macOS's default PATH), so the script and the doctor say "not found" for a tool that is installed.
@@ -98,40 +98,40 @@ Line 146: `elif command -v "$CMD" >/dev/null 2>&1; then`
 to its OK line. Tests: `test_default_list_includes_dot_local_bin_for_the_harness`,
 `test_harness_in_dot_local_bin_is_found_with_a_path_hint`.
 
-### 6. The doctor needed the exec bit  — fixed
+### 6. The doctor needed the exec bit - fixed
 Lines 158-159: `[ -x "$DIR/tools/aios-doctor" ] && DOCTOR=...` and line 167: `"$DOCTOR" --dir "$DIR"`
 **Risk:** "Download ZIP" (and some Finder / archive tools) drop the executable bit, so the doctor is "not found".
 Quarantine flags on browser-downloaded files do not stop `bash script` or `python3 script`.
 **Fix:** test with `-f`, run with `python3 "$DOCTOR"`; the printed re-run command says `python3 ...` too.
 Test: `test_doctor_run_without_exec_bit_still_runs_via_python`.
 
-### 7. Doctor on an old Python  — fixed
+### 7. Doctor on an old Python - fixed
 `tools/aios-doctor` imports and then calls `subprocess.run(..., capture_output=True, text=True)` (3.7+).
 **Fix:** a guard at the top exits 2 with a plain message (`xcode-select --install` or `brew install python`) on Python < 3.7.
 Test: `DoctorUnits.test_python_guard`.
 
-### 8. Doctor PATH for `gh` and the harness  — fixed
+### 8. Doctor PATH for `gh` and the harness - fixed
 `shutil.which("gh")` in `gh_signed_in`, `shutil.which(cmd)` in `check_harness`.
 Same as #4 / #5. **Fix:** `extend_path()` (macOS by default, or `AIOS_EXTRA_PATH`) appends the folders once in `main()`;
 `shutil.which` and `subprocess` then see them. Tests: `test_gh_in_extra_folder_is_found`,
 `test_extend_path_darwin_default_and_linux_noop`, `test_extend_path_override_empty_adds_nothing`,
 `test_extend_path_skips_missing_and_duplicates`.
 
-### 9. Credential pop-ups from `git ls-remote`  — fixed
+### 9. Credential pop-ups from `git ls-remote` - fixed
 `check_version`: `env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", SSH_ASKPASS="true")`
 **Risk:** macOS git often has `osxkeychain` or Git Credential Manager configured; GCM can open a browser or dialog.
 **Fix:** add `GCM_INTERACTIVE="never"`. No effect where GCM is not installed (Linux). Not testable without GCM.
 
-### 10. `git init -b main` in the tests  — fixed
+### 10. `git init -b main` in the tests - fixed
 `tests/test_install_and_doctor.py` (three places), `tests/two_installs.sh` (two), `tests/stubs/gh` (one).
 **Risk:** `-b` needs git 2.28. Command Line Tools on older macOS ship older git, so the suite would fail to set up.
 **Fix:** `git init` then `git symbolic-ref HEAD refs/heads/main` (helper `git_init`). Test: the banned-syntax scan.
 
-### 11. `mktemp -d /tmp/...` in `two_installs.sh`  — fixed
+### 11. `mktemp -d /tmp/...` in `two_installs.sh` - fixed
 macOS keeps per-user temp in `$TMPDIR` (`/var/folders/...`, `/tmp` is a symlink to `/private/tmp`). `/tmp` works but is
 not where tools expect it. **Fix:** `mktemp -d "${TMPDIR:-/tmp}/aios-two-installs.XXXXXX"` (BSD and GNU both accept it).
 
-### 12. Unmarked macOS claim  — fixed
+### 12. Unmarked macOS claim - fixed
 `GETTING-STARTED.md`: "(macOS or Linux; Windows through WSL, untested)". **Fix:** now says macOS has not been tested on a
 real Mac and points here. `docs/install-test.md` and the installer's "Computer:" line say the same.
 
@@ -194,7 +194,7 @@ them (`brew install bitwarden-cli`; `brew install --cask 1password-cli`) *(from 
 
 ### 22. Doctor fix lines do not mention Homebrew
 `check_git`: "install git (macOS: xcode-select --install; Debian/Ubuntu: sudo apt install git)."; `check_github`:
-"install it from https://cli.github.com, then run: gh auth login --hostname github.com --web". Text only. Left so the Linux output is unchanged.
+"install it from https://cli.github.com, then run: gh auth login --hostname github.com --web --git-protocol https". Text only. Left so the Linux output is unchanged.
 
 ## What a real Mac run should record
 
