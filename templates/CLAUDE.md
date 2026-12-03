@@ -27,6 +27,8 @@ Hard lines (never cross, never route around):
 4. `docs/jobs.md`: what is running now and who owns it.
 5. `docs/needs-owner.md`: what is waiting on <OWNER>.
 
+When the owner says "continue the guide": run `python3 tools/guide next` and follow `setup/intake.md`, "Taking them through the guide".
+
 ## Conventions
 
 - **Date your claims.** Write "confirmed <YYYY-MM-DD>" or "as of <YYYY-MM-DD>" next to anything that can drift.

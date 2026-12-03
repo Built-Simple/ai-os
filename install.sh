@@ -176,7 +176,7 @@ confirm_account() {
     say "   A different account is signed in now than the one you said is yours."
   fi
   say; say "   STOPPED. Nothing was made or changed with that account."
-  need "not your account? Sign out:  gh auth logout --hostname github.com   then in:  gh auth login --hostname github.com --web"
+  need "not your account? Sign out:  gh auth logout --hostname github.com   then in:  gh auth login --hostname github.com --web --git-protocol https"
   need "your browser may be signed in to GitHub as someone else: read the name on GitHub's page BEFORE you approve"
   token_note
   return 1
@@ -233,7 +233,7 @@ if gh auth status --hostname github.com >/dev/null 2>&1; then
   SIGNED=1; say "   GitHub: signed in"
 else
   say "   GitHub: not signed in"
-  need "run this yourself:  gh auth login --hostname github.com --web   (it opens your browser; this script never sees your password or token)"
+  need "run this yourself:  gh auth login --hostname github.com --web --git-protocol https   (answer Yes if it asks to authenticate Git; it opens your browser; this script never sees your password or token)"
   token_note
   if [ "$DRY" = 1 ]; then
     say "   (dry run: a real run would stop here until you have signed in)"
@@ -286,7 +286,7 @@ done
 # ---- 5. harness ------------------------------------------------------------
 step "5. Your agent program ($HARNESS)"
 case "$HARNESS" in
-  claude)   CMD=claude;   INSTALL="see https://code.claude.com/docs for the current official install command (for example: npm install -g @anthropic-ai/claude-code)"; SIGNIN="run  claude  and choose your own plan or key when it asks" ;;
+  claude)   CMD=claude;   INSTALL="use the install command on Anthropic's own page, https://code.claude.com/docs/en/setup (guide lesson 1.1), and don't copy it from anywhere else"; SIGNIN="run  claude  and choose your own plan or key when it asks" ;;
   codex)    CMD=codex;    INSTALL="npm install -g @openai/codex   (check https://github.com/openai/codex for the current command)"; SIGNIN="run  codex  and sign in with your own account or key" ;;
   gemini)   CMD=gemini;   INSTALL="npm install -g @google/gemini-cli   (check https://github.com/google-gemini/gemini-cli); preview here, API key only" ; SIGNIN="follow the CLI's own sign-in with your own key" ;;
   opencode) CMD=opencode; INSTALL="see https://opencode.ai for the current official install command"; SIGNIN="connect your own model provider inside opencode" ;;
@@ -325,8 +325,8 @@ fi
 
 step "Next"
 say "   1. cd $DIR"
-say "   2. Open your agent program there and say: read setup/intake.md, interview me, then fill in CLAUDE.md and AGENTS.md."
-say "   3. Save your work:  git add -A && git commit -m \"docs: fill in my rules\" && git push"
+say "   2. Run your agent program there (for Claude Code:  claude ) and say: continue the guide."
+say "      The guide interviews you (lesson 0.3, from setup/intake.md), fills in CLAUDE.md and AGENTS.md, and saves your work as it goes."
 if [ -n "$ADDED" ]; then
   say "   macOS PATH (untested on a real Mac): to keep$ADDED on your PATH, add a line like"
   say "     export PATH=\"\$PATH:<folder>\"   (Homebrew: eval \"\$(/opt/homebrew/bin/brew shellenv)\")"

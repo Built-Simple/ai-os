@@ -37,7 +37,14 @@ profile decides the harness, model provider, memory store, connectors and approv
    Then write `config/team.json`: a main chat and one project chat for each job they named (at most 7, usually 2 or 3), and ask only
    what to call the main one. Leave Chrome off: add `"chrome": true` only if they ask for it. `guide/your-team.md` says the rest.
 
-   Tell them plainly that the branches aren't written yet, and what they can already use from `recipes/`.
+   Show them the file for each branch you picked (the list is in `guide/README.md`, under Branches) and say what it is: short
+   lessons, principles and practice, that you read and do together after the whole trunk (0.1 to 4.4). They have no check of their own. Each
+   lesson names its own test to look at, and many point to a recipe in `recipes/` they can use straight away.
+
+## The rules files
+
+The same answers fill the blanks in `CLAUDE.md` and `AGENTS.md` (lesson 1.2 copies the templates and checks `CLAUDE.md`). Ask only
+about a blank the answers above don't cover, so nobody is interviewed twice.
 
 ## Taking them through the guide
 

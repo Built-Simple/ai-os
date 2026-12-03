@@ -6,26 +6,27 @@ Markdown in a repo you own, and it isn't made or endorsed by Anthropic.
 A free course that your own agent takes you through. It does the work; you do only the steps under **You**; a command proves each
 lesson before the next one opens.
 
-**No repo of your own yet?** Do [GETTING-STARTED.md](../GETTING-STARTED.md) first: install Claude Code, run the installer, then come back.
-
-**Start:** open your agent in this folder and say **"continue the guide."** It runs `python3 tools/guide next`. You can stop any
-time and say the same thing later.
+**The order:** 1) install Claude Code ([1.1](1.1-install-claude-code.md)); 2) run the installer from
+[GETTING-STARTED.md](../GETTING-STARTED.md), which makes your own private repo in `~/my-ai-os`; 3) in a terminal, `cd ~/my-ai-os`,
+run `claude`, and say **"continue the guide."** Your agent runs `python3 tools/guide next` there. It works only inside your repo
+folder (`~/my-ai-os`), not in a copy of this public template. You can stop any time and say the same thing later.
 
 ## How a lesson works
 
-Five parts: **What you'll have**, **You** (your steps, counted), **Your agent** (what it does), **Check** (a command that proves it),
-**What broke for us** (a real failure, dated). Your agent runs the check; a lesson is passed only when the check passes, and
-`guide/progress.md` is written by the check, not by hand. Each time you go on, the earlier checks run again.
+Trunk lessons (parts 0 to 4) have five parts: **What you'll have**, **You** (your steps, counted), **Your agent** (what it
+does), **Check** (a command that proves it), **What broke for us** (a real failure, dated). Your agent runs the check; a lesson
+is passed only when the check passes, and `guide/progress.md` is written by the check, not by hand. Each time you go on, the
+earlier checks run again.
 
-Three things only you can do: say which GitHub account is yours, say which vault is yours, and unlock the vault. The tools ask on
-your terminal and stop an agent that has none, but an agent running as you could still open one of its own: only you at your own
-terminal makes the yes yours (lessons 2.1 and 3.1 say exactly what is and isn't stopped).
+Four things only you can do: say which GitHub account is yours, say which vault is yours, unlock the vault, and restart the
+computer for 4.2. The tools ask on your terminal and stop an agent that has none, but an agent running as you could still open
+one of its own: only you at your own terminal makes the yes yours (lessons 2.1 and 3.1 say exactly what is and isn't stopped).
 
 Nothing here has been followed start to finish by someone new yet. Where we haven't proven something, the lesson says so.
 
 ## Lessons
 
-They're in the order they open. The number says which part they belong to: 0 start, 1 Claude Code, 2 GitHub, 3 Bitwarden.
+They're in the order they open. The number says which part they belong to: 0 start, 1 Claude Code, 2 GitHub, 3 Bitwarden, 4 make it stay up.
 
 | Lesson | | Opens after |
 |---|---|---|
@@ -44,28 +45,41 @@ They're in the order they open. The number says which part they belong to: 0 sta
 | 3.1 | [Claude Code secrets: connect the right password vault](3.1-the-right-vault.md) | 1.3 |
 | 3.2 | [Claude Code secrets management: use a password without reading it](3.2-use-a-key-unread.md) | 3.1 |
 | 3.3 | [Leaked API key or password: what to do first](3.3-when-a-key-leaks.md) | 3.1 |
+| 4.1 | [Claude Code remote control: run it from your phone](4.1-remote-control.md) | 1.2, 2.4 |
+| 4.2 | [Claude Code after a reboot: what comes back by itself and what needs you](4.2-after-a-reboot.md) | 4.1 |
+| 4.3 | [Claude Code health check, updates and a one-step undo](4.3-health-check-and-updates.md) | 2.2, 4.1 |
+| 4.4 | [Backups for Claude Code: prove one restores](4.4-backups-that-restore.md) | 2.2, 4.3 |
 
-Not written yet: part 4, **Make it stay up** (4.1 remote control, 4.2 after a reboot, 4.3 health check and updates, 4.4 backups).
+Part 4, **make it stay up**, is new (December 2026) and nobody has done its real restart (4.2) through these pages yet. Only you can
+prove 4.2, by restarting the computer, so like 3.2 a recorded 4.2 pass is trusted from then on. 4.1 looks for a running session only
+when you run `guide check 4.1`; closing that window later doesn't take Part 4 off. The checks are tested on
+Linux, with stand-ins; on a Mac they are written for it but haven't run on one. In WSL on Windows they run just as on Linux, and
+closing every Ubuntu window stops WSL and your remote control session with it.
 
 **Part 5, [your team](your-team.md)**, has no lesson to do: your agent sets it up and shows you every command and its undo. Built and
 tested with stand-ins only; not run on a real computer yet.
 
 ## Branches
 
-After the trunk. Your intake picks one or two. **None is written yet**; the letters are fixed so your choice keeps.
+After the whole trunk (0.1 to 4.4). Your intake picks one or two; `python3 tools/guide next` names their files once 4.4 has passed.
 
-| | Branch | Needs first |
-|---|---|---|
-| B | The render pipeline: build, don't generate | the trunk |
-| C | Run a channel | the trunk |
-| D | Email, calendar and mornings | the trunk |
-| E | A website that stays true | the trunk |
-| F | Customers | branch D |
-| G | Orders and supplies | the trunk |
-| H | Files, photos and video | the trunk |
-| I | Home | the trunk |
-| J | Browsers and accounts | the trunk |
-| K | Your own server | the trunk |
+Branch lessons are different from the trunk: they are **principles and practice, read and done with your agent, not gated by a
+check**. Each is a short section: the principle in a sentence or two, your steps (counted), what your agent does, one thing you can
+look at to know it works, and what we learned, dated. They tell what went wrong for us in general words, not as bug reports. Where
+something is untested or was tried only once, the lesson says so.
+
+| | Branch | Needs first (every branch: the whole trunk, 0.1 to 4.4) | Relies most on |
+|---|---|---|---|
+| B | [The render pipeline: build, don't generate](branch-b-render-pipeline.md) | part 5, and an NVIDIA card | part 4 |
+| C | [Run a channel](branch-c-run-a-channel.md) | part 5 | parts 2 and 4 |
+| D | [Email, calendar and mornings](branch-d-email-calendar-mornings.md) | nothing more | part 3 |
+| E | [A website that stays true](branch-e-website-that-stays-true.md) | nothing more | parts 2 and 3 |
+| F | [Customers](branch-f-customers.md) | branch D | branch D |
+| G | [Orders and supplies](branch-g-orders-and-supplies.md) | nothing more | 2.1, 2.2 and part 3 |
+| H | [Files, photos and video](branch-h-files-photos-video.md) | nothing more | 2.1, 2.2 and 4.4 |
+| I | [Home](branch-i-home.md) | part 5 | parts 3 and 5 |
+| J | [Browsers and accounts](branch-j-browsers-and-accounts.md) | nothing more | 3.1 and 3.2 |
+| K | [Your own server](branch-k-your-own-server.md) | nothing more | part 4 |
 
 ## Alongside
 
