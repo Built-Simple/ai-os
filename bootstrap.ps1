@@ -20,8 +20,9 @@ token. An existing folder that this installer didn't make is never overwritten.
 To remove what it added, paste the second command below (the same as the first, ending in -Undo). It takes out of your
 user PATH the entries it added (that includes the .local\bin one for Claude Code), and removes each of the three tool
 folders (git, gh, bw) it made ONLY if they hold nothing but the files it unpacked: a folder with anything else in it is
-left whole and named. It does not remove Claude Code, your repo, your sign-ins or your git settings. Add -DryRun after
--Undo to look first.
+left whole and named. It also takes out the git sign-in lines that run its gh, and its download folders in your temp
+folder (only those holding nothing but its own download). It does not remove Claude Code, your repo, your sign-ins or your
+other git settings. Add -DryRun after -Undo to look first.
 
 The one command, pasted into PowerShell (a normal window, not as administrator). It downloads into a NEW
 random folder and runs the script only if that download worked in this run; it never runs a file
@@ -47,7 +48,7 @@ Set-StrictMode -Version 2
 # cmdlets that must stop pass -ErrorAction Stop.
 $ErrorActionPreference = 'Continue'
 
-$script:Version     = '0.3.5'
+$script:Version     = '0.3.6'
 function Get-Setting([string]$Name, [string]$Default) {
   $v = [Environment]::GetEnvironmentVariable($Name)
   if ([string]::IsNullOrEmpty($v)) { return $Default } else { return $v }
@@ -620,13 +621,15 @@ function Install-Claude {
   if ((Test-Command 'claude') -or (Test-Path (Join-Path $script:LocalBin 'claude.exe'))) { Write-Skip 'Claude Code'; if (-not $DryRun) { Write-NewWindowNote }; return }
   Confirm-Unpinned "Anthropic's Claude Code installer, downloaded from $ClaudeInstallerUrl and run with -ExecutionPolicy Bypass"
   $d = New-TempDir
-  $f = Join-Path $d 'claude-install.ps1'
-  Save-Download $ClaudeInstallerUrl $f "Claude Code's installer"
-  # Claude's own installer, as Anthropic publishes it, run from the downloaded file (no admin needed).
-  $shell = if (Test-Command 'powershell') { 'powershell' } else { 'pwsh' }
-  if ((Invoke-Change $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $f)) -ne 0) {
-    Stop-Aios "Claude Code's installer didn't finish." "Paste the command again. If it fails twice, run 'claude doctor' and send its lines to whoever helps you."
-  }
+  try {
+    $f = Join-Path $d 'claude-install.ps1'
+    Save-Download $ClaudeInstallerUrl $f "Claude Code's installer"
+    # Claude's own installer, as Anthropic publishes it, run from the downloaded file (no admin needed).
+    $shell = if (Test-Command 'powershell') { 'powershell' } else { 'pwsh' }
+    if ((Invoke-Change $shell @('-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', $f)) -ne 0) {
+      Stop-Aios "Claude Code's installer didn't finish." "Paste the command again. If it fails twice, run 'claude doctor' and send its lines to whoever helps you."
+    }
+  } finally { if (-not $DryRun) { Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue } }
   Update-SessionPath
   if (-not $DryRun -and -not ((Test-Command 'claude') -or (Test-Path (Join-Path $script:LocalBin 'claude.exe')))) {
     Stop-Aios "Claude Code's installer finished, but the claude program isn't there." "Close this window, open a new PowerShell and paste the command again."
@@ -953,10 +956,77 @@ function Start-Claude {
 # added (a PATH entry that was already there is never written down, so it stays; the .local\bin folder itself is never
 # removed). Names come from the fixed table, never from the manifest text. The manifest is deleted only when every line of it
 # was understood and every folder in it was dealt with; otherwise it stays, so a second -Undo can finish the job.
+# A git sign-in helper line is ours only if the program it runs is exactly this installer's gh, with 'auth git-credential'
+# ('gh auth setup-git' writes it, with an empty line before it that clears older helpers for that address).
+function Test-OurGitHelper([string]$Value, [string]$OurGh) {
+  $v = "$Value".Trim()
+  if (-not $v.StartsWith('!')) { return $false }
+  $v = $v.Substring(1).TrimStart()
+  if ($v.Length -gt 0 -and ($v[0] -eq [char]39 -or $v[0] -eq [char]34)) {
+    $end = $v.IndexOf($v[0], 1); if ($end -lt 1) { return $false }
+    $exe = $v.Substring(1, $end - 1); $rest = $v.Substring($end + 1)
+  } else {
+    $sp = $v.IndexOf(' '); if ($sp -lt 1) { return $false }
+    $exe = $v.Substring(0, $sp); $rest = $v.Substring($sp)
+  }
+  if ($rest.Trim() -cne 'auth git-credential') { return $false }
+  $a = $exe.Replace('\\', '\').Replace('/', '\').TrimEnd('\'); $b = "$OurGh".Replace('/', '\').TrimEnd('\')
+  return [string]::Equals($a, $b, [StringComparison]::OrdinalIgnoreCase)
+}
+
+# Takes out of your git settings only the sign-in helper lines that run this installer's gh (and gh's empty line before
+# them, when nothing else is left for that address). Every other git setting stays.
+function Remove-OurGitHelpers {
+  $ourGh = Get-ToolExe 'gh' (Join-Path $script:ToolsDir 'gh')
+  $git = if (Test-Command 'git') { 'git' } else { Get-ToolExe 'git' (Join-Path $script:ToolsDir 'git') }
+  if (($git -ne 'git') -and -not (Test-Path -LiteralPath $git -PathType Leaf)) { Write-Note "There is no git here to read your git settings with, so I couldn't look for sign-in lines that run this installer's gh."; return }
+  try { Remove-OurGitHelpersWith $git $ourGh }
+  catch { Write-Warn "I couldn't read your git settings ($($_.Exception.Message)), so the sign-in lines that run this installer's gh may still be there." }
+}
+
+function Remove-OurGitHelpersWith([string]$git, [string]$ourGh) {
+  foreach ($h in 'https://github.com', 'https://gist.github.com') {
+    $key = "credential.$h.helper"
+    $vals = @(& $git config --global --get-all $key 2>$null)
+    $ours = @($vals | Where-Object { Test-OurGitHelper $_ $ourGh } | Select-Object -Unique)
+    if ($ours.Count -eq 0) { continue }
+    if ($DryRun) { Write-Note "[dry run] would take the git sign-in line for $h that runs $ourGh out of your git settings"; continue }
+    $bad = $false
+    # Only lines whose value is exactly ours go (no empty value is ever passed: Windows PowerShell 5.1 drops it).
+    foreach ($v in $ours) { & $git config --global --fixed-value --unset-all $key "$v" 2>$null; if ($LASTEXITCODE -ne 0) { $bad = $true } }
+    $left = @(& $git config --global --get-all $key 2>$null)
+    if ((-not $bad) -and $left.Count -gt 0 -and -not ($left | Where-Object { "$_".Trim() -ne '' })) {
+      & $git config --global --unset-all $key 2>$null                     # only gh's empty line was left: it goes too
+      if ($LASTEXITCODE -ne 0) { $bad = $true }
+    }
+    if ($bad) { Write-Warn "I couldn't change the git sign-in line for $h. Look at it with: git config --global --get-all $key" }
+    else { Write-Ok "took the git sign-in line for $h that ran this installer's gh out of your git settings" }
+  }
+}
+
+# The folders this installer and its one-line command download into: aios-bootstrap-<8 hex> and aios-<32 hex> in your
+# temp folder. One goes only if it holds nothing but that one downloaded file; anything else is left and named.
+function Remove-OurTempFolders {
+  $t = [IO.Path]::GetTempPath()
+  $dirs = @(Get-ChildItem -LiteralPath $t -Directory -Force -ErrorAction SilentlyContinue | Where-Object { $_.Name -cmatch '\Aaios-(bootstrap-[0-9a-f]{8}|[0-9a-f]{32})\z' })
+  foreach ($d in $dirs) {
+    if (($d.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) { Write-Warn "$($d.FullName) is a link, so I left it alone"; continue }
+    $items = @(Get-ChildItem -LiteralPath $d.FullName -Force -ErrorAction SilentlyContinue)
+    $want = if ($d.Name.StartsWith('aios-bootstrap-')) { 'claude-install.ps1' } else { 'bootstrap.ps1' }
+    $ok = -not ($items | Where-Object { $_.PSIsContainer -or (($_.Attributes -band [IO.FileAttributes]::ReparsePoint) -ne 0) -or ($_.Name -cne $want) })
+    if (-not $ok) { Write-Warn "$($d.FullName) holds something else than this installer's download, so I left it alone"; continue }
+    if ($DryRun) { Write-Note "[dry run] would remove the download folder $($d.FullName)"; continue }
+    try { [IO.Directory]::Delete($d.FullName, $true); Write-Ok "removed the download folder $($d.FullName)" }
+    catch { Write-Warn "I couldn't remove $($d.FullName) ($($_.Exception.Message))" }
+  }
+}
+
 function Invoke-Undo {
   Write-StepHeader 'Undoing what this installer added'
+  Remove-OurGitHelpers
+  Remove-OurTempFolders
   $mf = Join-Path $script:ToolsDir $script:ManifestName
-  if (-not (Test-Path -LiteralPath $mf -PathType Leaf)) { Write-Ok 'nothing to undo (this installer has no record of adding anything)'; return }
+  if (-not (Test-Path -LiteralPath $mf -PathType Leaf)) { Write-Ok 'nothing to undo (this installer has no record of adding anything)'; Write-UndoLeft; return }
   $allowed = @($script:Tools.Keys | ForEach-Object { Get-ToolPathDir $_ }) + @($script:LocalBin)
   $paths = @(); $keys = @()
   $keepManifest = $false      # set when the manifest must stay, with the reason in $why
@@ -1017,7 +1087,11 @@ function Invoke-Undo {
       if ((Test-Path -LiteralPath $script:ToolsDir) -and (@(Get-ChildItem -LiteralPath $script:ToolsDir -Force).Count -eq 0)) { Remove-Item -LiteralPath $script:ToolsDir -Force -ErrorAction SilentlyContinue }
     }
   }
-  Write-Note "Left alone on purpose: your repo folder, Claude Code (remove it the way Anthropic's page says), your GitHub and Bitwarden sign-ins, and your git settings."
+  Write-UndoLeft
+}
+
+function Write-UndoLeft {
+  Write-Note "Left alone on purpose: your repo folder, Claude Code (remove it the way Anthropic's page says), your GitHub and Bitwarden sign-ins, and your git settings (but for the sign-in lines that ran this installer's gh)."
   Write-Note 'A PowerShell window that is already open keeps its old PATH until you close it.'
 }
 
