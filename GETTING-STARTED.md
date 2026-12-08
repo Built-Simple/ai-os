@@ -14,13 +14,33 @@
    Then type: continue the guide. From here your agent takes you through every lesson, including the interview.
 
 **Opening a terminal.** Every command on these pages is typed in a terminal: paste one line, press Enter, and wait for it to
-finish before the next. Mac: press Cmd+Space, type "Terminal", press Enter. Ubuntu: press Ctrl+Alt+T. Windows: the "Ubuntu"
-app (see the next box).
+finish before the next. Mac: press Cmd+Space, type "Terminal", press Enter. Ubuntu: press Ctrl+Alt+T. Windows: see the next
+box.
 
-**On Windows (untested).** Windows works only through WSL, a Linux that runs inside Windows, and nobody has tried this guide on it yet.
-Right-click PowerShell, choose "Run as administrator", type `wsl --install` and press Enter. Restart the computer when it asks.
-Then open **Ubuntu** from the Start menu, choose a user name and password for it, and do everything on these pages in that
-Ubuntu window, not in PowerShell. Plain Windows isn't supported yet.
+**On Windows.** Plain Windows has its own installer, `bootstrap.ps1`; it needs no administrator rights and no WSL. Open
+PowerShell from the Start menu (a normal window, not "Run as administrator"), paste this one line and press Enter:
+
+```
+$d = Join-Path $env:TEMP ("aios-" + [guid]::NewGuid().ToString('N')); try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; New-Item -ItemType Directory -Path $d -ErrorAction Stop | Out-Null; $f = Join-Path $d 'bootstrap.ps1'; Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/Built-Simple/ai-os/main/bootstrap.ps1' -OutFile $f -ErrorAction Stop; & powershell -NoProfile -ExecutionPolicy Bypass -File $f } catch { Write-Host "Could not download the installer, so nothing was run: $($_.Exception.Message)" }
+```
+
+It puts Git (MinGit), the GitHub CLI and the Bitwarden CLI in your own user folder, from each maker's zip checked against a
+pinned SHA-256, installs Claude Code with Anthropic's own installer, then walks three sign-ins (GitHub, Bitwarden, Claude),
+makes your private repo `my-ai-os` in your user folder and opens Claude there. To take out what it added (it leaves Claude
+Code, your repo and your sign-ins), paste this:
+
+```
+$d = Join-Path $env:TEMP ("aios-" + [guid]::NewGuid().ToString('N')); try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12; New-Item -ItemType Directory -Path $d -ErrorAction Stop | Out-Null; $f = Join-Path $d 'bootstrap.ps1'; Invoke-RestMethod -Uri 'https://raw.githubusercontent.com/Built-Simple/ai-os/main/bootstrap.ps1' -OutFile $f -ErrorAction Stop; & powershell -NoProfile -ExecutionPolicy Bypass -File $f -Undo } catch { Write-Host "Could not download the installer, so nothing was run: $($_.Exception.Message)" }
+```
+
+What is tested (2026-12-07): the install and its undo, twice, on a Windows 11 PC in Windows PowerShell 5.1, as a normal
+user, with the real downloads and no sign-ins. What isn't: the three sign-ins and anything after them, and a computer other
+than that one. The Git it installs has no Git Bash: on that PC, with no bash at all, `claude --version` and `claude doctor`
+worked, but whether Claude's commands and this repo's tools (they are bash scripts, `tools/aios-doctor` too) run without it
+is untested. If Claude says it needs Git Bash, install Git for Windows from git-scm.com yourself.
+
+Or use WSL, a Linux that runs inside Windows (untested here): right-click PowerShell, choose "Run as administrator", type
+`wsl --install`, restart when it asks, open **Ubuntu** from the Start menu, and do everything on these pages in that window.
 
 ## What this is
 
@@ -36,7 +56,7 @@ setting it up.
 
 ## What you need: the free base
 
-The base is three things on **a computer you own** (Linux is tested with stand-ins; macOS has **not been tested on a real Mac**, see `docs/macos-notes.md`; Windows only through WSL, untested, see the box above):
+The base is three things on **a computer you own** (Linux is tested with stand-ins; macOS has **not been tested on a real Mac**, see `docs/macos-notes.md`; plain Windows through `bootstrap.ps1`, its install and undo tested, its sign-ins not, see the box above):
 
 1. **Bitwarden**, your password manager (optional until part 3 of the guide, which needs its command-line tool too; the installer doesn't
    ask for it and the doctor only mentions it): the place your passwords stay, so none has to go into a chat. Lesson 3.2 shows a program

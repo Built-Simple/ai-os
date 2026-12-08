@@ -15,8 +15,9 @@ method; nobody's files are in it.
 > **Status: preview.** Our own setup used this method before this repo was written. The
 > install script and the doctor were tested twice in a row, each time in a fresh
 > temporary home folder on Linux, with a stand-in for GitHub and never against the
-> real one (see `docs/install-test.md`, 2026-11-28); macOS and native Windows are
-> untested. Expect rough edges and check each step yourself.
+> real one (see `docs/install-test.md`, 2026-11-28); macOS is untested. On plain
+> Windows, `bootstrap.ps1` installed and undid itself twice on a Windows 11 PC as a
+> normal user without signing in (2026-12-07); its sign-ins are untested. Expect rough edges and check each step yourself.
 
 **Start here: [GETTING-STARTED.md](GETTING-STARTED.md).**
 
