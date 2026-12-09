@@ -1,8 +1,8 @@
-# AI OS, a Built Simple product
+# Your AI Business, a Built Simple product
 
 **Made for people who want to take their AI past the app.**
 
-AI OS is a home for your AI agents, automations and files. Your rules, your
+Your AI Business is a home for your AI agents, automations and files. Your rules, your
 memory and your to-dos live in a repo you own, in plain Markdown, so any agent
 you point at it starts the day knowing who it works for, what it must never do
 and what is next. You add whatever you want, whenever you want.

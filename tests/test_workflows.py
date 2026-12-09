@@ -129,7 +129,7 @@ class WorkflowTests(unittest.TestCase):
             self.assertIn("  %s)" % n, read("install.sh"))
 
     def test_no_page_promises_a_tool_the_template_does_not_have(self):
-        for f in (("GETTING-STARTED.md",), ("guide", "0.1-what-an-ai-os-is.md")):
+        for f in (("GETTING-STARTED.md",), ("guide", "0.1-what-your-ai-business-is.md")):
             t = " ".join(read(*f).split())
             self.assertNotIn("encrypted backup", t, f)
             self.assertNotIn("without ever seeing", t, f)

@@ -1,4 +1,4 @@
-# Free AI operating system guide for Claude Code
+# Your AI Business: a free guide for Claude Code
 
 Install Claude Code, give it a memory and your passwords safely, and let it set up a team of chats for you. It's free, it's
 Markdown in a repo you own, and it isn't made or endorsed by Anthropic.
@@ -30,7 +30,7 @@ They're in the order they open. The number says which part they belong to: 0 sta
 
 | Lesson | | Opens after |
 |---|---|---|
-| 0.1 | [An AI operating system template for Claude Code: what it is](0.1-what-an-ai-os-is.md) | nothing |
+| 0.1 | [Your AI Business with Claude Code: what it is](0.1-what-your-ai-business-is.md) | nothing |
 | 0.2 | [What you need for Claude Code, and what it costs per month](0.2-what-you-need.md) | nothing |
 | 1.1 | [Install Claude Code and sign in](1.1-install-claude-code.md) | nothing |
 | 2.1 | [Claude Code and GitHub: sign in to the right account](2.1-the-right-github-account.md) | 1.1 |
@@ -55,6 +55,10 @@ prove 4.2, by restarting the computer, so like 3.2 a recorded 4.2 pass is truste
 when you run `guide check 4.1`; closing that window later doesn't take Part 4 off. The checks are tested on
 Linux, with stand-ins; on a Mac they are written for it but haven't run on one. In WSL on Windows they run just as on Linux, and
 closing every Ubuntu window stops WSL and your remote control session with it.
+
+**Your first build, [a live map of your AI business](first-build-your-map.md)** (after 2.2): your agent builds it on your computer
+from [a spec](first-build-map-spec.md), and it grows as you add agents, tools and jobs. No check to pass; a reference answer is in
+`answers/first-build-map/`, tested in Chromium on Linux, not yet by someone new.
 
 **Part 5, [your team](your-team.md)**, has no lesson to do: your agent sets it up and shows you every command and its undo. Built and
 tested with stand-ins only; not run on a real computer yet.

@@ -65,7 +65,7 @@ def find_top():
     code, t = sh(["git", "rev-parse", "--show-toplevel"])
     top = t.rstrip("\n")
     if code != 0 or not os.path.isfile(os.path.join(top, "guide", "README.md")):
-        raise Stop("Run this inside your AI OS repo.")
+        raise Stop("Run this inside your AI Business repo.")
     return os.path.realpath(top)
 
 

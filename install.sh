@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# AI OS installer. Safe to re-run. Use --dry-run to see what it would do.
+# Your AI Business installer. Safe to re-run. Use --dry-run to see what it would do.
 #
 # What it does: checks git and the GitHub CLI, makes (or reuses) your private
 # repo from the template, copies the rules templates into place if they are not

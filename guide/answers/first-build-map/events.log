@@ -1,0 +1,11 @@
+{"t": "2026-12-09T18:00:00Z", "ev": "msg", "from": "you", "to": "chat"}
+{"t": "2026-12-09T18:00:02Z", "ev": "add", "id": "repo", "name": "my-ai-os (private repo)", "kind": "repo", "links": ["chat"], "open": "https://github.com/"}
+{"t": "2026-12-09T18:00:04Z", "ev": "add", "id": "vault", "name": "Vaultwarden", "kind": "vault", "links": ["chat"], "open": "http://localhost:8443/"}
+{"t": "2026-12-09T18:00:06Z", "ev": "msg", "from": "you", "to": "chat"}
+{"t": "2026-12-09T18:00:07Z", "ev": "job", "from": "chat", "to": "repo"}
+{"t": "2026-12-09T18:00:09Z", "ev": "add", "id": "codex", "name": "Second AI (Codex CLI)", "kind": "agent", "links": ["chat"]}
+{"t": "2026-12-09T18:00:10Z", "ev": "add", "id": "backup", "name": "Nightly backup", "kind": "job", "links": ["repo"]}
+{"t": "2026-12-09T18:00:11Z", "ev": "msg", "from": "you", "to": "chat", "text": "this line carries message text, so the map skips it"}
+{"t": "2026-12-09T18:00:12Z", "ev": "job", "from": "backup", "to": "repo"}
+{"t": "2026-12-09T18:00:13Z", "ev": "msg", "from": "chat", "to": "codex"}
+{"t": "2026-12-09T18:00:14Z", "ev": "add", "id": "email", "name": "Email reader", "kind": "tool", "links": ["chat"], "open": "javascript:alert(1)"}

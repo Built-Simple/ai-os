@@ -44,7 +44,7 @@ Or use WSL, a Linux that runs inside Windows (untested here): right-click PowerS
 
 ## What this is
 
-AI OS is a document package and some tools. It holds tools and recipes we have built, and five workflows we tested that
+Your AI Business is a document package and some tools. It holds tools and recipes we have built, and five workflows we tested that
 aren't ready yet, put in a repo instead of being left inside a chat app. Each workflow's README has a Proof section; where we don't
 have a clean, dated run to show, it says so.
 
@@ -61,7 +61,11 @@ The base is three things on **a computer you own** (Linux is tested with stand-i
 1. **Bitwarden**, your password manager (optional until part 3 of the guide, which needs its command-line tool too; the installer doesn't
    ask for it and the doctor only mentions it): the place your passwords stay, so none has to go into a chat. Lesson 3.2 shows a program
    using one test password that nobody sees. A tool for your real logins, day to day, isn't in the template yet. It's free, and
-   you can host it yourself later if you want.
+   you can host it yourself later if you want. **Vaultwarden**, the self-hosted server that works with Bitwarden's apps, works
+   with `bw` too: on 2026-12-09 `bw` 2026.11.1 signed in to Vaultwarden 1.37.5, stored a test password and read it back (1.36.0
+   could not sign in, so use 1.37.5 or newer). To use yours, set its https address first: on Windows, `$env:AIOS_BW_SERVER` before
+   the installer's one line; elsewhere, `bw config server <its address>` before you sign in. Not tried yet: the Windows installer
+   against a real Vaultwarden.
 2. **Claude Code**, the agent. It's our current pick; the installer also takes `codex`, `gemini`, `opencode` and `goose`, which nobody has tried with it yet. **Claude Code needs a paid Claude plan or a
    pay-as-you-go account: the free claude.ai plan does not include it.** The other two have free plans. You sign
    in to your own AI plan yourself (for example Claude Pro); we never see it. To have it come back by itself after a

@@ -1,0 +1,6 @@
+{
+  "stations": [
+    {"id": "you", "name": "You", "kind": "you"},
+    {"id": "chat", "name": "Claude Code", "kind": "chat", "links": ["you"], "open": "https://claude.ai/code"}
+  ]
+}
