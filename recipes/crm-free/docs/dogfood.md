@@ -1,6 +1,6 @@
 # Dogfood note: running our own sales in the free CRM
 
-How the AI OS owner's own instance uses this recipe. Written 2026-11-23. **No data is in this repo.** The lists named below live only in the owner's private data folder.
+How the owner's own Your AI Business repo uses this recipe. Written 2026-11-23. **No data is in this repo.** The lists named below live only in the owner's private data folder.
 
 ## What goes in
 
@@ -8,7 +8,7 @@ Two lists, kept in one CRM and told apart by tag:
 
 | List | Tag | Where it comes from | Pitch |
 |---|---|---|---|
-| Founding-customer prospects | `founding-customer` | The owner's research sheet and the agents' own lookups | The first paying customers of the AI OS, at founding terms |
+| Founding-customer prospects | `founding-customer` | The owner's research sheet and the agents' own lookups | The first paying customers of Your AI Business, at founding terms |
 | AI-hardware sellers | `hardware-seller` | Vendor and reseller lists (builders of local-AI machines, refurbishers, small system integrators) | A partner or reseller conversation: they ship machines, we supply the setup |
 
 Companies go in `companies` (domain is the key), people in `contacts`, one deal per live conversation in `deals`. Segments (niche, region, source list) are tags or custom fields, for example `source_list` and `segment` added with `field-add`.

@@ -109,4 +109,4 @@ A cold-email or sales workflow that runs without feedback is guessing. Every out
 
 `tools/run-tests` (24 tests, both storage modes, fake data only).
 
-See also [`docs/dogfood.md`](docs/dogfood.md): how the owner of an AI OS runs their own sales lists in it.
+See also [`docs/dogfood.md`](docs/dogfood.md): how the owner of a Your AI Business repo runs their own sales lists in it.

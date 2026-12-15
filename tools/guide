@@ -200,7 +200,7 @@ def ask_yes(what, show, name):
     for n in range(3):
         code = new_code()
         ans = ask_tty(("" if n == 0 else "That was not the name and the code. A new code:\n")
-                      + "%s: %s\nIs that YOURS, and the one you want your AI OS to use? To say yes type %s, a space, and this code: %s\n"
+                      + "%s: %s\nIs that YOURS, and the one you want Your AI Business to use? To say yes type %s, a space, and this code: %s\n"
                         "Your answer (anything else is a no): " % (what, show, "that name" if show == name else name, code))
         if ans is None:
             return None if n == 0 else False
@@ -659,7 +659,7 @@ def c44(r):
 
 # id -> (title, file, check, lessons that must have passed or been skipped first)
 LESSONS = [
-    ("0.1", "An AI operating system template for Claude Code: what it is", "0.1-what-an-ai-os-is.md", c01, ()),
+    ("0.1", "Your AI Business with Claude Code: what it is", "0.1-what-your-ai-business-is.md", c01, ()),
     ("0.2", "What you need for Claude Code, and what it costs per month", "0.2-what-you-need.md", c02, ()),
     ("1.1", "Install Claude Code and sign in", "1.1-install-claude-code.md", c11, ()),
     ("2.1", "Claude Code and GitHub: sign in to the right account", "2.1-the-right-github-account.md", c21, ("1.1",)),
@@ -890,7 +890,7 @@ def find_top():
     code, t = run(["git", "rev-parse", "--show-toplevel"])
     top = t.rstrip("\n")
     if code != 0 or not top or not os.path.isfile(os.path.join(top, "guide", "README.md")):
-        raise Stop("Run this inside your AI OS repo (the folder with guide/ in it).")
+        raise Stop("Run this inside your AI Business repo (the folder with guide/ in it).")
     return Repo(top)
 
 

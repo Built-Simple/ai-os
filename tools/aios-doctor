@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""aios-doctor: plain-words health check for an AI OS repo.
+"""aios-doctor: plain-words health check for a Your AI Business repo.
 
 Each check says what it found and, if something is wrong, ONE fix line.
 It prints names and versions only: never a token, never file content.
@@ -342,7 +342,7 @@ def check_version(r, d, offline):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(prog="aios-doctor", description=__doc__.split("\n")[0])
-    ap.add_argument("--dir", default=".", help="the AI OS repo (default: here)")
+    ap.add_argument("--dir", default=".", help="the Your AI Business repo (default: here)")
     ap.add_argument("--offline", action="store_true", help="skip the release check")
     ap.add_argument("--local", action="store_true", help="skip every check that needs the network")
     a = ap.parse_args(argv)
@@ -362,7 +362,7 @@ def main(argv=None):
         check_backup(r, d)
         check_version(r, d, a.offline or a.local)
     else:
-        r.bad("this folder is an AI OS repo", "%s is not a git repo." % os.path.basename(d),
+        r.bad("this folder is a Your AI Business repo", "%s is not a git repo." % os.path.basename(d),
               "run ./install.sh, or cd into your repo and run aios-doctor again.")
         check_harness(r)
         check_password_manager(r)

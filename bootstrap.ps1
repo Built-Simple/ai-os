@@ -1,11 +1,11 @@
 <#
-AI OS bootstrap for native Windows (no WSL): one command, then three sign-ins. It never asks for administrator rights.
+Your AI Business: the installer for native Windows (no WSL): one command, then three sign-ins. It never asks for administrator rights.
 
 It puts Git (MinGit) and GitHub's tool (gh) and Bitwarden's tool (bw) under %LOCALAPPDATA%\Programs\AIOS, from each
 vendor's official zip, downloaded over TLS 1.2, checked against a pinned SHA-256 BEFORE anything is unpacked, then added
 to your user PATH only. It installs Claude Code with Anthropic's own installer (also no administrator). It walks the
 GitHub, Bitwarden and Claude sign-ins, shows you the signed-in GitHub account and waits for you to type its name before
-it makes any repo, then makes your private memory repo from the AI OS template (or clones it if it already exists on
+it makes any repo, then makes your private memory repo from the Your AI Business template (or clones it if it already exists on
 your GitHub) and opens Claude in that repo.
 
 Git here is MinGit, which has NO bash (no Git Bash). Claude Code on Windows runs its shell commands through Git Bash
@@ -48,7 +48,7 @@ Set-StrictMode -Version 2
 # cmdlets that must stop pass -ErrorAction Stop.
 $ErrorActionPreference = 'Continue'
 
-$script:Version     = '0.3.6'
+$script:Version     = '0.4.0'
 function Get-Setting([string]$Name, [string]$Default) {
   $v = [Environment]::GetEnvironmentVariable($Name)
   if ([string]::IsNullOrEmpty($v)) { return $Default } else { return $v }
@@ -822,12 +822,12 @@ function Test-FromTemplate([string]$Slug, [string]$LocalDir = '') {
 }
 
 function Assert-FromTemplate([string]$Slug, [string]$LocalDir = '') {
-  if (Test-FromTemplate $Slug $LocalDir) { Write-Ok "$Slug comes from the AI OS template"; return }
-  Stop-Aios "$Slug already exists but doesn't look like it came from the AI OS template ($($script:Template)), so I won't put your memory in it or open Claude there." "Pick another name (set AIOS_REPO_NAME to something else), or rename that repo and folder yourself (nothing in them is touched), then paste the command again."
+  if (Test-FromTemplate $Slug $LocalDir) { Write-Ok "$Slug comes from the Your AI Business template"; return }
+  Stop-Aios "$Slug already exists but doesn't look like it came from the Your AI Business template ($($script:Template)), so I won't put your memory in it or open Claude there." "Pick another name (set AIOS_REPO_NAME to something else), or rename that repo and folder yourself (nothing in them is touched), then paste the command again."
 }
 
 function Initialize-Repo {
-  Write-StepHeader "Your AI OS repo (Claude's memory)"
+  Write-StepHeader "Your AI Business repo (Claude's memory)"
   Assert-RepoName
   $dir = $script:RepoDir
   if ($DryRun -and -not (Test-GitHubSignedIn)) { Write-Note "[dry run] would make (or clone) your private repo $($script:RepoName) from $($script:Template) into $dir"; return }
@@ -840,7 +840,7 @@ function Initialize-Repo {
     $url = & git -C $dir remote get-url origin 2>$null
     $pattern = 'github\.com[:/]+' + [regex]::Escape($owner) + '/' + [regex]::Escape($script:RepoName) + '(\.git)?/?$'
     if (-not ($url -and ($url -match $pattern))) {
-      Stop-Aios "There's already a folder at $dir that isn't your AI OS repo." 'Rename or move that folder (nothing in it is touched), or set AIOS_REPO_NAME to another name, then paste the command again.'
+      Stop-Aios "There's already a folder at $dir that isn't your AI Business repo." 'Rename or move that folder (nothing in it is touched), or set AIOS_REPO_NAME to another name, then paste the command again.'
     }
     Assert-RepoPrivate $slug
     Assert-FromTemplate $slug $dir
@@ -858,7 +858,7 @@ function Initialize-Repo {
   } else {
     $t = Invoke-Gh @('repo', 'view', $script:Template, '--json', 'name')
     if ($t.Code -ne 0) {
-      Stop-Aios "Your GitHub account can't see the AI OS template ($($script:Template)). It isn't public yet, or your account wasn't given access." "Everything else is installed and you're signed in to GitHub. Once the template is open to you, paste the command again."
+      Stop-Aios "Your GitHub account can't see the Your AI Business template ($($script:Template)). It isn't public yet, or your account wasn't given access." "Everything else is installed and you're signed in to GitHub. Once the template is open to you, paste the command again."
     }
     if ((Invoke-Change 'gh' @('repo', 'create', $slug, '--private', '--template', $script:Template)) -ne 0) { Stop-Aios "GitHub didn't make the repo $slug." 'Paste the command again.' }
     if ($DryRun) { Write-Note "[dry run] would check GitHub says $slug is private, then copy it to $dir" }
@@ -1099,7 +1099,7 @@ function Write-UndoLeft {
 
 function Invoke-Main {
   $suffix = if ($DryRun) { ' (dry run: nothing on this computer will change; it still looks at github.com)' } else { '' }
-  Write-Host "AI OS installer $($script:Version)$suffix"
+  Write-Host "Your AI Business installer $($script:Version)$suffix"
   $oldEncoding = Set-Utf8Output
   try {
     if ($Undo) { Invoke-Undo; return }
@@ -1119,7 +1119,7 @@ function Invoke-Main {
     Write-Host ''
     Write-Host "Stopped: the step `"$($script:CurrentStep)`" did not finish: $($_.Exception.Message)" -ForegroundColor Red
     Write-Host 'What was already installed is kept. After the cause is fixed, paste the same command again; it skips what is done.'
-    Write-Host 'If it stops at the same step twice, copy everything above this line and send it to whoever helps you with your AI OS.'
+    Write-Host 'If it stops at the same step twice, copy everything above this line and send it to whoever helps you with Your AI Business.'
     exit 1
   } finally {
     if ($oldEncoding) { try { [Console]::OutputEncoding = $oldEncoding } catch { } }

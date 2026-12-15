@@ -1,0 +1,173 @@
+<!doctype html>
+<!-- Reference answer for the first build (guide/first-build-map-spec.md). One file, no build step, nothing from the web. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Your live map</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0f1115; color: #e6e6e6; font: 14px system-ui, sans-serif; }
+  canvas { display: block; width: 100%; height: 100%; }
+  #note { position: fixed; left: 12px; bottom: 10px; color: #8a8f98; font-size: 12px; }
+  #title { position: fixed; left: 12px; top: 10px; font-weight: 600; }
+</style>
+</head>
+<body>
+<div id="title">Your live map</div>
+<canvas id="c"></canvas>
+<div id="note"></div>
+<script>
+"use strict";
+// ---- the spec's rules
+const EVS = ["add", "msg", "job", "remove"];
+const KINDS = ["you", "chat", "agent", "tool", "vault", "repo", "job"];
+const FIELDS = {
+  station: ["id", "name", "kind", "links", "open"],
+  add: ["t", "ev", "id", "name", "kind", "links", "open"],
+  msg: ["t", "ev", "from", "to"],
+  job: ["t", "ev", "from", "to"],
+  remove: ["t", "ev", "id"],
+};
+const COLORS = { you: "#ffffff", chat: "#2f6bff", agent: "#8b5cf6", tool: "#9aa3ad", vault: "#c9a227", repo: "#22c55e", job: "#ff8a1f" };
+
+const stations = new Map();   // id -> {id, name, kind, links, open, x, y, born}
+const dots = [];              // {from, to, start, job}
+let skipped = 0, readLines = 0;
+
+function onlyFields(o, allowed) {
+  return o && typeof o === "object" && !Array.isArray(o) && Object.keys(o).every(k => allowed.includes(k));
+}
+function cleanName(s) { return String(s == null ? "" : s).slice(0, 40); }
+function safeLink(s) {
+  if (typeof s !== "string") return "";
+  return /^(https:\/\/|http:\/\/localhost[:/]|http:\/\/127\.0\.0\.1[:/]|file:\/\/)/.test(s) ? s : "";
+}
+function addStation(o, now) {
+  if (typeof o.id !== "string" || !o.id || stations.has(o.id)) return false;
+  const links = Array.isArray(o.links) ? o.links.filter(l => stations.has(l)) : [];
+  if (o.kind !== "you" && links.length === 0 && stations.size > 0) return false;   // must link to something on the map
+  stations.set(o.id, {
+    id: o.id, name: cleanName(o.name || o.id), kind: KINDS.includes(o.kind) ? o.kind : "tool",
+    links, open: safeLink(o.open), x: 0, y: 0, born: now,
+  });
+  layout();
+  return true;
+}
+function apply(o, now) {
+  if (!onlyFields(o, FIELDS[o && o.ev] || []) || !EVS.includes(o.ev)) { skipped++; return; }
+  if (o.ev === "add") { if (!addStation(o, now)) skipped++; return; }
+  if (o.ev === "remove") {
+    if (o.id === "you" || !stations.delete(o.id)) { skipped++; return; }
+    for (const s of stations.values()) s.links = s.links.filter(l => l !== o.id);
+    layout(); return;
+  }
+  if (!stations.has(o.from) || !stations.has(o.to)) { skipped++; return; }
+  dots.push({ from: o.from, to: o.to, start: now, job: o.ev === "job" });
+}
+
+// ---- layout: you in the middle; each station on a ring by its distance from you, inside the slice of what it links to
+const cv = document.getElementById("c"), cx = cv.getContext("2d");
+function layout() {
+  const w = cv.clientWidth, h = cv.clientHeight, step = Math.min(w, h) * 0.16;
+  const all = [...stations.values()], you = all.find(s => s.kind === "you") || all[0];
+  if (!you) return;
+  const kids = new Map(all.map(s => [s.id, []])), seen = new Set([you.id]), order = [you];
+  for (let q = 0; q < order.length; q++) {               // breadth-first from you: a station hangs off the first one it links to
+    for (const s of all) if (!seen.has(s.id) && (s.links.includes(order[q].id) || order[q].links.includes(s.id))) {
+      seen.add(s.id); kids.get(order[q].id).push(s); order.push(s);
+    }
+  }
+  for (const s of all) if (!seen.has(s.id)) { seen.add(s.id); kids.get(you.id).push(s); }
+  (function place(s, depth, a0, a1) {
+    const a = (a0 + a1) / 2;
+    const r = depth ? step * (1 + (depth - 1) * 1.4) : 0;           // outer rings further out, so a child clears its parent's label
+    s.x = w / 2 + Math.cos(a) * r; s.y = h / 2 + Math.sin(a) * r;
+    if (depth > 0) { const half = Math.min((a1 - a0) / 2, Math.PI * 0.45); a0 = a - half; a1 = a + half; }   // fan out away from you
+    const k = kids.get(s.id), span = (a1 - a0) / Math.max(1, k.length);
+    k.forEach((c, n) => place(c, depth + 1, a0 + n * span, a0 + (n + 1) * span));
+  })(you, 0, -Math.PI / 2, Math.PI * 1.5);
+  const xs = all.map(s => s.x), ys = all.map(s => s.y);           // then centre the whole map on the screen
+  const dx = w / 2 - (Math.min(...xs) + Math.max(...xs)) / 2, dy = h / 2 - (Math.min(...ys) + Math.max(...ys)) / 2;
+  for (const s of all) { s.x += dx; s.y += dy; }
+}
+function resize() {
+  const d = window.devicePixelRatio || 1;
+  cv.width = cv.clientWidth * d; cv.height = cv.clientHeight * d; cx.setTransform(d, 0, 0, d, 0, 0); layout();
+}
+window.addEventListener("resize", resize);
+
+// ---- drawing
+function draw(now) {
+  cx.clearRect(0, 0, cv.clientWidth, cv.clientHeight);
+  cx.lineWidth = 2;
+  for (const s of stations.values()) for (const l of s.links) {
+    const t = stations.get(l); if (!t) continue;
+    cx.strokeStyle = "#2a2f38"; cx.beginPath(); cx.moveTo(s.x, s.y); cx.lineTo(t.x, t.y); cx.stroke();
+  }
+  for (let i = dots.length - 1; i >= 0; i--) {
+    const d = dots[i], a = stations.get(d.from), b = stations.get(d.to), p = (now - d.start) / 1200;
+    if (!a || !b || p >= 1) { dots.splice(i, 1); continue; }
+    const x = a.x + (b.x - a.x) * p, y = a.y + (b.y - a.y) * p;
+    cx.fillStyle = d.job ? COLORS.job : "#e6e6e6";
+    cx.beginPath();
+    if (d.job) cx.rect(x - 5, y - 5, 10, 10); else cx.arc(x, y, 5, 0, Math.PI * 2);
+    cx.fill();
+  }
+  for (const s of stations.values()) {
+    const grow = Math.min(1, (now - s.born) / 600), r = (s.kind === "you" ? 26 : 20) * (0.3 + 0.7 * grow);
+    cx.globalAlpha = 0.25 + 0.75 * grow;
+    cx.fillStyle = COLORS[s.kind]; cx.beginPath(); cx.arc(s.x, s.y, r, 0, Math.PI * 2); cx.fill();
+    cx.fillStyle = "#e6e6e6"; cx.textAlign = "center"; cx.font = "13px system-ui, sans-serif";
+    let ly = s.y + r + 16;                                         // label below; pushed down past any station right under it
+    for (const o of stations.values()) if (o !== s && Math.abs(o.x - s.x) < 60 && o.y > s.y && o.y - 24 < ly + 18) ly = o.y + 24 + 16;
+    cx.fillText(s.name, s.x, ly);
+    cx.fillStyle = "#8a8f98"; cx.font = "11px system-ui, sans-serif"; cx.fillText(s.kind, s.x, ly + 14);
+    cx.globalAlpha = 1;
+  }
+  document.getElementById("note").textContent =
+    stations.size + " stations | " + readLines + " log lines read" + (skipped ? " | " + skipped + " skipped (not in the spec)" : "");
+  requestAnimationFrame(draw);
+}
+
+// ---- click to open (a link only; the map never starts or stops anything)
+cv.addEventListener("click", e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  for (const s of stations.values()) {
+    if (s.open && Math.hypot(s.x - x, s.y - y) < 24) { window.open(s.open, "_blank", "noopener"); return; }
+  }
+});
+cv.addEventListener("mousemove", e => {
+  const r = cv.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  cv.style.cursor = [...stations.values()].some(s => s.open && Math.hypot(s.x - x, s.y - y) < 24) ? "pointer" : "default";
+});
+
+// ---- reading the two files (same folder only); the log is read again every 2 s and only new lines play
+async function start() {
+  resize();
+  try {
+    const a = await (await fetch("agents.json", { cache: "no-store" })).json();
+    for (const s of (a && Array.isArray(a.stations) ? a.stations : [])) {
+      if (!onlyFields(s, FIELDS.station) || !addStation(s, performance.now())) skipped++;
+    }
+  } catch (e) { skipped++; }
+  requestAnimationFrame(draw);
+  const queue = [];
+  setInterval(() => { const o = queue.shift(); if (o) apply(o, performance.now()); }, 700);   // one line at a time, so you see it grow
+  async function poll() {
+    try {
+      const r = await fetch("events.log", { cache: "no-store" });
+      if (r.ok) {
+        const lines = (await r.text()).split("\n").filter(l => l.trim());
+        for (const l of lines.slice(readLines)) {
+          try { queue.push(JSON.parse(l)); } catch (e) { skipped++; }
+        }
+        readLines = Math.max(readLines, lines.length);
+      }
+    } catch (e) { /* no log yet: the map still shows agents.json */ }
+  }
+  poll(); setInterval(poll, 2000);
+}
+start();
+</script>
+</body>
+</html>
